@@ -436,6 +436,105 @@ describe("Wine game process monitor", () => {
     expect(onWindowClosed).not.toHaveBeenCalled();
   });
 
+  it("ignores a single missed window probe right after a suspension", async () => {
+    let now = 0;
+    let windowState: boolean | undefined = true;
+    let suspendOnce = true;
+    let processes: { pid: string; name: string }[] = [
+      { pid: "10", name: "StarRail.exe" },
+    ];
+    const onWindowClosed = vi.fn(async () => undefined);
+    const logs: string[] = [];
+    const monitor = createGameProcessMonitor({
+      executable: "StarRail.exe",
+      listProcesses: async () => processes,
+      exitOnWindowClose: true,
+      getWindowState: async () => windowState,
+      onWindowClosed,
+      now: () => now,
+      sleep: async milliseconds => {
+        now += milliseconds;
+        if (suspendOnce) {
+          // The launcher page was App Napped for ten minutes; the first probe
+          // after the resume misses the window even though the game is fine.
+          suspendOnce = false;
+          now += 600_000;
+          windowState = false;
+          return;
+        }
+        if (windowState === false) {
+          windowState = true;
+          processes = [];
+        }
+      },
+      log: async message => {
+        logs.push(String(message));
+      },
+    });
+
+    await expect(
+      monitor.waitForExit({
+        pollIntervalMs: 1_000,
+        crashThresholdMs: 0,
+        missingSamples: 3,
+        missingWindowSamples: 3,
+        missingWindowGraceMs: 2_000,
+      })
+    ).resolves.toBe("exited");
+
+    expect(onWindowClosed).not.toHaveBeenCalled();
+    expect(logs.some(line => line.includes("monitoring resumed after"))).toBe(
+      true
+    );
+    expect(
+      logs.some(line => line.includes("Game application window missing"))
+    ).toBe(true);
+  });
+
+  it("asks for a fresh probe before ending a game whose window flickers", async () => {
+    let now = 0;
+    let probes = 0;
+    let processes: { pid: string; name: string }[] = [
+      { pid: "10", name: "StarRail.exe" },
+    ];
+    const onWindowClosed = vi.fn(async () => undefined);
+    const logs: string[] = [];
+    const monitor = createGameProcessMonitor({
+      executable: "StarRail.exe",
+      listProcesses: async () => processes,
+      exitOnWindowClose: true,
+      getWindowState: async () => {
+        probes++;
+        // Miss three samples, then see the window again on the confirmation
+        // probe, then keep seeing it.
+        return probes >= 2 && probes <= 4 ? false : true;
+      },
+      onWindowClosed,
+      now: () => now,
+      sleep: async milliseconds => {
+        now += milliseconds;
+        if (probes >= 5) processes = [];
+      },
+      log: async message => {
+        logs.push(String(message));
+      },
+    });
+
+    await expect(
+      monitor.waitForExit({
+        pollIntervalMs: 1_000,
+        crashThresholdMs: 0,
+        missingWindowSamples: 3,
+        missingWindowGraceMs: 2_000,
+      })
+    ).resolves.toBe("exited");
+
+    expect(onWindowClosed).not.toHaveBeenCalled();
+    expect(logs.some(line => line.includes("close was not confirmed"))).toBe(
+      true
+    );
+  });
+
   it("does not treat a process as exited before an application window was seen", async () => {
     let calls = 0;
     const monitor = createGameProcessMonitor({

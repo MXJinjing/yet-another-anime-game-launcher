@@ -198,10 +198,12 @@ describe("Wine server shutdown", () => {
     }
   });
 
-  it("returns an empty process list when ps fails", async () => {
+  it("reports a failed ps query instead of an empty process list", async () => {
     vi.mocked(exec2).mockRejectedValueOnce(new Error("ps failed"));
     const wine = await createTestWine();
     const monitor = wine.createGameProcessMonitor("game.exe");
-    await expect(monitor.listProcesses()).resolves.toEqual([]);
+    // An empty list would look like the game exited; the monitor must see the
+    // failure and fall back to "unknown" instead of tearing the game down.
+    await expect(monitor.listProcesses()).rejects.toThrow("ps failed");
   });
 });

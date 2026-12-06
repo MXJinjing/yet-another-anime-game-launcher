@@ -499,8 +499,8 @@ export async function createWine(options: {
 
     async function listWineProcesses(): Promise<WineProcess[]> {
       // A ps failure must never abort the launch or be reported as a game
-      // exit. Returning an empty list leaves the monitor without process
-      // identity, which its existing cleanup path reports as "unknown".
+      // exit. Let the monitor count it as an unavailable sample so it returns
+      // "unknown" instead of tearing down a game that is still running.
       try {
         const result = await unixExec2(
           ["ps", "-axww", "-o", "pid=,command="],
@@ -520,7 +520,7 @@ export async function createWine(options: {
             error
           )}`
         );
-        return [];
+        throw error;
       }
     }
 
