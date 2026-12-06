@@ -197,6 +197,31 @@ describe("bh3 game process lifecycle", () => {
     expect(raw.exec2).not.toHaveBeenCalled();
   });
 
+  it("terminates leftovers after bh3 exits when Wine does not stop", async () => {
+    const { wine, raw } = createWine();
+    raw.waitForWineServerExit
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    await collect(
+      launchGameProgram({
+        gameDir: "/game",
+        gameExecutable: "TargetGame.exe",
+        wine,
+        config,
+        server,
+      })
+    );
+
+    expect(raw.killAll).toHaveBeenCalledOnce();
+    expect(raw.waitForWineServerExit).toHaveBeenNthCalledWith(1, {
+      timeoutMs: 5_000,
+    });
+    expect(raw.waitForWineServerExit).toHaveBeenNthCalledWith(2, {
+      timeoutMs: 5_000,
+    });
+  });
+
   it("kills the prefix before restoring after the 45-second startup timeout", async () => {
     const { wine, raw, monitor } = createWine({ startState: "timed-out" });
     const commands = await collect(

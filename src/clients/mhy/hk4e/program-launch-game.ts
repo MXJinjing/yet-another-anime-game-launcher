@@ -269,7 +269,14 @@ cd /d "${wine.toWinePath(gameDir)}"
     await log("还原阶段：等待 Wine 服务退出");
     if (exitState === "unknown") {
       await wine.waitForWineServerExit({ timeoutMs: 0 });
-    } else {
+    } else if (!(await wine.waitForWineServerExit({ timeoutMs: 5_000 }))) {
+      // Leftover Wine processes keep the dock icon alive and make the next
+      // launch block in `wineserver -w`, so stop them once the game lifetime
+      // is known to be over.
+      await log(
+        "Wine server did not exit after the game stopped; terminating leftovers"
+      );
+      await wine.killAll();
       await wine.waitForWineServerExit({ timeoutMs: 5_000 });
     }
     if (exitState === "crashed") {
