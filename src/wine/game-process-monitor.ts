@@ -357,6 +357,15 @@ export function createGameProcessMonitor(
             sinceLastPollMs
           )}ms: ${target}`
         );
+      } else if (sinceLastPollMs >= 5_000) {
+        // Not long enough to call it a suspension, but a gap this large while
+        // the game runs means the page was throttled. Keep it in the log so a
+        // later "window never closed" report can be traced to App Nap.
+        await writeLog(
+          `Game process monitoring stalled for ${Math.round(
+            sinceLastPollMs
+          )}ms: ${target}`
+        );
       }
       try {
         const allProcesses = await matchingProcesses(queryTimeoutMs);

@@ -362,6 +362,10 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
 
   // chmod executable
   // create info.plist file
+  // NSAppSleepDisabled keeps the launcher out of App Nap: the exit monitor
+  // polls from the webview, and macOS froze those timers for tens of minutes
+  // while a fullscreen game covered the window, so closing the game left its
+  // Wine tree running until the user came back to the launcher.
   await fs.writeFile(
     path.resolve(
       appBundlePath,
@@ -392,6 +396,8 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
         <string>${config.version}</string>
         <key>NSHumanReadableCopyright</key>
         <string>Copyright © 2023 3Shain.</string>
+        <key>NSAppSleepDisabled</key>
+        <true/>
         <key>LSMinimumSystemVersion</key>
         <string>${includeSophon ? "13.0.0" : "10.15.0"}</string>
         <key>NSAppTransportSecurity</key>
