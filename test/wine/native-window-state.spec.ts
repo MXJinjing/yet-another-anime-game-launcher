@@ -77,12 +77,26 @@ describe("native Wine window state", () => {
     ).toBe(true);
   });
 
-  it("rejects the observed Wine exit residue", () => {
+  it("keeps a backgrounded fullscreen window alive", () => {
+    const tracker = createApplicationWindowTracker();
+    tracker.update([window({ width: 2560, height: 1440 })]);
+
+    // Observed on macOS after Cmd-Tab: Wine keeps the game window but the
+    // window server reports it at layer 21, off screen, same size.
+    const result = tracker.update([
+      window({ layer: 21, onScreen: false, width: 2560, height: 1440 }),
+      window({ windowId: 41, onScreen: false, width: 500, height: 500 }),
+      window({ windowId: 43, onScreen: false, width: 2560, height: 30 }),
+    ]);
+
+    expect(result.hasApplicationWindow).toBe(true);
+  });
+
+  it("reports closure when the tracked window is destroyed", () => {
     const tracker = createApplicationWindowTracker();
     tracker.update([window()]);
 
     const result = tracker.update([
-      window({ layer: 26, onScreen: false }),
       window({ windowId: 41, onScreen: false, width: 500, height: 500 }),
       window({ windowId: 43, onScreen: false, width: 1512, height: 33 }),
     ]);

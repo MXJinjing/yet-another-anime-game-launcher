@@ -114,16 +114,19 @@ export function createApplicationWindowTracker() {
         }
       }
 
+      // A window that still owns the tracked id with a plausible size is the
+      // game window, even when macOS hides it. Wine moves a fullscreen game
+      // window to a nonzero layer and reports it off screen as soon as the
+      // player switches to another app (observed layer 21, 2560x1440, alpha 1
+      // after Cmd-Tab), so layer/on-screen flags cannot tell a backgrounded
+      // game from exit residue. Requiring the tracked id to disappear (or the
+      // window to collapse to a helper size) keeps a live game running while
+      // the player is in another app; a real window close still destroys it.
       const hasApplicationWindow = windows.some(
         window =>
           trackedWindowIds.has(window.windowId) &&
           window.alpha > 0 &&
-          hasApplicationWindowSize(window) &&
-          // A minimized Wine window remains at layer 0 while off screen. Wine
-          // exit residue moves the tracked main window to a nonzero layer and
-          // then off screen. Treat an on-screen transition as alive so window
-          // animations cannot start the exit grace period.
-          (window.layer === 0 || window.onScreen)
+          hasApplicationWindowSize(window)
       );
 
       return {
