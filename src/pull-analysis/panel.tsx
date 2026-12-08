@@ -76,7 +76,8 @@ export function PullAnalysisDialog(props: {
   const [poolType, setPoolType] = createSignal("");
   const [visiblePulls, setVisiblePulls] = createSignal(50);
   let archiveRead = 0;
-  const historyAvailable = () => props.game === "hk4e";
+  const historyAvailable = () =>
+    props.game === "hk4e" || props.game === "hkrpg";
   const accounts = () => archive()[props.game] ?? [];
   const active = createMemo(
     () =>
@@ -215,7 +216,8 @@ export function PullAnalysisDialog(props: {
         props.executable,
         props.winePrefix,
         true,
-        setSyncProgress
+        setSyncProgress,
+        props.game
       );
       const syncDetail = historySyncDetail(reply.onlineStatus);
       if (reply.state !== "ok") {
@@ -237,28 +239,23 @@ export function PullAnalysisDialog(props: {
         );
         return;
       }
+      const accounts = reply.accounts.map(account => ({
+        uid: account.uid,
+        timezone: 8,
+        lang: "zh-cn",
+        sources: ["game"] as ("file" | "game")[],
+        list: account.list.map(pull => ({
+          ...pull,
+          item_id: pull.item_id || catalogByName.get(pull.name ?? "") || "",
+        })),
+      }));
       const incoming = parseUigf(
-        exportUigf(
-          {
-            hk4e: reply.accounts.map(account => ({
-              uid: account.uid,
-              timezone: 8,
-              lang: "zh-cn",
-              sources: ["game"],
-              list: account.list.map(pull => ({
-                ...pull,
-                item_id:
-                  pull.item_id || catalogByName.get(pull.name ?? "") || "",
-              })),
-            })),
-          },
-          true
-        ),
+        exportUigf({ [props.game]: accounts } as GachaArchive, true),
         true
       );
       setSyncProgress("saving");
       await mergeIncoming(incoming);
-      if (props.game === "hk4e") {
+      if (props.game === "hk4e" || props.game === "hkrpg") {
         setSelectedUid(uid =>
           reply.accounts.some(account => account.uid === uid)
             ? uid
