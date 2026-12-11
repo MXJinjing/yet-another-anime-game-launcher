@@ -2,8 +2,28 @@ import type { Pull } from "./uigf";
 
 // The standard warp pool is static enough to classify event-warp results:
 // a five-star from the event pool is either the featured item or one of the
-// standard five-stars. Names come from the game data in both supported
-// languages; an unknown name is treated as featured rather than guessed.
+// standard five-stars. Item IDs are authoritative; localized names are kept as
+// a fallback for imported records, and an unknown item is treated as featured.
+const standardCharacterIds = new Set([
+  "1003",
+  "1004",
+  "1101",
+  "1104",
+  "1107",
+  "1209",
+  "1211",
+]);
+
+const standardLightConeIds = new Set([
+  "23000",
+  "23002",
+  "23003",
+  "23004",
+  "23005",
+  "23012",
+  "23013",
+]);
+
 const standardCharacters = new Set([
   "姬子",
   "瓦尔特",
@@ -49,10 +69,12 @@ function normalizedName(pull: Pull) {
 export function hkrpgFeatured(pull: Pull, pool?: string): boolean | undefined {
   if (pull.rank_type !== "5") return undefined;
   if (pool !== "11" && pool !== "12") return undefined;
+  const ids = pool === "11" ? standardCharacterIds : standardLightConeIds;
+  if (ids.has(pull.item_id)) return false;
   const name = normalizedName(pull);
-  if (!name) return undefined;
-  const standard = pool === "11" ? standardCharacters : standardLightCones;
-  return standard.has(name) ? false : true;
+  if (!name) return true;
+  const names = pool === "11" ? standardCharacters : standardLightCones;
+  return names.has(name) ? false : true;
 }
 
 export function hkrpgHardPity(pool?: string) {

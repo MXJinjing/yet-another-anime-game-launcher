@@ -14,6 +14,7 @@ import { AppModalButton } from "@src/components/app-modal";
 import type { PullGame } from "./games";
 import type { CatalogItem } from "./hk4e-catalog";
 import { readCachedHk4ePortrait } from "./hk4e-portrait-cache";
+import { readCachedHkrpgPortrait } from "./hkrpg-portrait-cache";
 import { hk4eHardPity } from "./hk4e-rules";
 import { hkrpgHardPity } from "./hkrpg-rules";
 import {
@@ -93,6 +94,7 @@ export function PullDashboard(props: {
   onShowMore: () => void;
 }) {
   const t = props.t;
+  const currentGame = () => props.game;
   const count = new Intl.NumberFormat();
   const [view, setView] = createSignal<View>("bars");
   const analysisAvailable = () =>
@@ -228,8 +230,14 @@ export function PullDashboard(props: {
   function ItemImage(props: { row: PullReportRow }) {
     const [failed, setFailed] = createSignal<string[]>([]);
     const [local] = createResource(
-      () => props.row.item?.icon,
-      readCachedHk4ePortrait
+      () =>
+        currentGame() === "hkrpg"
+          ? props.row.pull.item_id
+          : props.row.item?.icon,
+      icon =>
+        currentGame() === "hkrpg"
+          ? readCachedHkrpgPortrait(icon)
+          : readCachedHk4ePortrait(icon)
     );
     const icon = () => {
       const cached = local();
