@@ -1,6 +1,7 @@
 import type { PullGame } from "./games";
 import type { CatalogItem } from "./hk4e-catalog";
 import { hk4eFeatured } from "./hk4e-rules";
+import { hkrpgFeatured } from "./hkrpg-rules";
 import { summarizePulls, type GachaArchive, type Pull } from "./uigf";
 
 type Account = NonNullable<GachaArchive[PullGame]>[number];
@@ -59,6 +60,7 @@ export function createPullReport(
       sinceTop = 0;
       row.guaranteed = nextGuaranteed;
       if (game === "hk4e") row.featured = hk4eFeatured(pull, account.timezone);
+      else if (game === "hkrpg") row.featured = hkrpgFeatured(pull, pool.type);
       if (row.featured === undefined) {
         nextGuaranteed = undefined;
         sinceFeatured = undefined;
