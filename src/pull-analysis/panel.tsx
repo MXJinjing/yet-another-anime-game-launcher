@@ -10,7 +10,7 @@ import { AppModal, AppModalButton } from "@src/components/app-modal";
 import settingsIcon from "@src/assets/icons/settings.svg";
 import { chooseSavePath } from "@platform/macos/save-dialog";
 import { open, readFile, writeFile } from "@platform/neutralino";
-import { pullPoolTabs, type PullGame } from "./games";
+import { pullPoolTabs, uidTimezone, type PullGame } from "./games";
 import { PullDashboard, pullPoolLabel } from "./pull-dashboard";
 import { PullSettings } from "./pull-settings";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
@@ -241,7 +241,7 @@ export function PullAnalysisDialog(props: {
       }
       const accounts = reply.accounts.map(account => ({
         uid: account.uid,
-        timezone: 8,
+        timezone: uidTimezone(account.uid),
         lang: "zh-cn",
         sources: ["game"] as ("file" | "game")[],
         list: account.list.map(pull => ({

@@ -7,6 +7,13 @@ const gameByClient: Partial<Record<string, PullGame>> = {
   napcn: "nap",
 };
 
+// The first UID digit identifies the game server region. America is UTC-5,
+// Europe UTC+1, and the remaining regions use UTC+8.
+export function uidTimezone(uid: string) {
+  const serverTimezones: Record<string, number> = { "6": -5, "7": 1 };
+  return serverTimezones[uid[0]] ?? 8;
+}
+
 export function pullAnalysisGameForChannel(channel: string, clientId: string) {
   return channel === "mhycn" || channel === clientId
     ? gameByClient[clientId]
