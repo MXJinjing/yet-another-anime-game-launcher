@@ -119,6 +119,22 @@ describe("UIGF v4.2", () => {
     expect(parseUigf(exported)).toEqual(archive);
   });
 
+  it("imports HSR records that omit gacha_id", () => {
+    const archive = parseUigf(
+      JSON.stringify({
+        info,
+        hkrpg: [
+          {
+            ...account,
+            list: [{ ...pull, gacha_type: "11", uigf_gacha_type: "11" }],
+          },
+        ],
+      })
+    );
+    expect(archive.hkrpg?.[0].list).toHaveLength(1);
+    expect(archive.hkrpg?.[0].list[0].gacha_id).toBeUndefined();
+  });
+
   it("merges by game, UID and pull ID without overwriting existing history", () => {
     const original = parseUigf(JSON.stringify({ info, hk4e: [account] }));
     const incoming = parseUigf(
@@ -191,7 +207,10 @@ describe("UIGF v4.2", () => {
       hk4e: [{ ...account, list: [{ ...pull, time: "2026-02-30 12:00:00" }] }],
     },
     { info, hk4e: [{ ...account, list: [{ ...pull, id: 12345 }] }] },
-    { info, hkrpg: [account] },
+    {
+      info,
+      hkrpg: [{ ...account, list: [{ ...pull, gacha_id: 123 }] }],
+    },
     { info, hk4e: [{}] },
     { info, hk4e: [account], nap: {} },
     { info },

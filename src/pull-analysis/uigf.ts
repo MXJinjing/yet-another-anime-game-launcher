@@ -83,7 +83,7 @@ function parsePull(value: unknown, game: PullGame): Pull {
     pull[field] = fieldValue;
   }
   if (game === "hk4e") digits(pull.uigf_gacha_type);
-  if (game === "hkrpg") digits(pull.gacha_id);
+  if (game === "hkrpg" && pull.gacha_id !== undefined) digits(pull.gacha_id);
   return pull;
 }
 
