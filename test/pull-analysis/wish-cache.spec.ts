@@ -75,6 +75,54 @@ testOnMac(
 );
 
 testOnMac(
+  "reads HSR pages with SRGF pool types from the game cache",
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "yaaglm-hkrpg-cache-"));
+    try {
+      execFileSync("bash", ["scripts/stage-wish-history.sh", root]);
+      const arch = process.arch === "arm64" ? "arm64" : "x64";
+      const helper = join(root, "sidecar", arch, "wish-history");
+      const installCache = join(root, "StarRail_Data", "webCaches");
+      const cache = join(installCache, "2.0.0", "Cache", "Cache_Data");
+      mkdirSync(cache, { recursive: true });
+      const row = {
+        uid: "100000001",
+        id: "101",
+        gacha_type: "1",
+        region: "prod_gf_cn",
+        item_id: "1001",
+        rank_type: "5",
+        time: "2026-11-22 11:00:00",
+        name: "测试角色",
+      };
+      writeFileSync(
+        join(cache, "data_2"),
+        JSON.stringify({ retcode: 0, data: { list: [row] } })
+      );
+
+      const output = execFileSync(helper, {
+        input: JSON.stringify({
+          installCache,
+          directories: [],
+          game: "hkrpg",
+        }),
+        encoding: "utf8",
+      });
+      const reply = JSON.parse(output);
+      expect(reply.state).toBe("ok");
+      expect(reply.accounts[0].uid).toBe(row.uid);
+      expect(reply.accounts[0].list).toHaveLength(1);
+      expect(reply.accounts[0].list[0].gacha_type).toBe("1");
+      expect(reply.accounts[0].list[0].uigf_gacha_type).toBe("1");
+      expect(reply.accounts[0].list[0].name).toBe("测试角色");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  15_000
+);
+
+testOnMac(
   "decodes a Brotli history response referenced by a Chromium cache entry",
   () => {
     const root = mkdtempSync(join(tmpdir(), "yaaglm-wish-block-cache-"));

@@ -14,7 +14,9 @@ import { AppModalButton } from "@src/components/app-modal";
 import type { PullGame } from "./games";
 import type { CatalogItem } from "./hk4e-catalog";
 import { readCachedHk4ePortrait } from "./hk4e-portrait-cache";
+import { readCachedHkrpgPortrait } from "./hkrpg-portrait-cache";
 import { hk4eHardPity } from "./hk4e-rules";
+import { hkrpgHardPity } from "./hkrpg-rules";
 import {
   createPullReport,
   groupPullCycles,
@@ -92,9 +94,11 @@ export function PullDashboard(props: {
   onShowMore: () => void;
 }) {
   const t = props.t;
+  const currentGame = () => props.game;
   const count = new Intl.NumberFormat();
   const [view, setView] = createSignal<View>("bars");
-  const analysisAvailable = () => props.game === "hk4e";
+  const analysisAvailable = () =>
+    props.game === "hk4e" || props.game === "hkrpg";
   const showBars = () => analysisAvailable() && view() === "bars";
   const [showFour, setShowFour] = createSignal(false);
   const [page, setPage] = createSignal(1);
@@ -134,8 +138,12 @@ export function PullDashboard(props: {
   const listPage = createMemo(() =>
     pagePullHistory(pool()?.rows ?? [], page())
   );
-  const hardPity = () =>
-    analysisAvailable() ? hk4eHardPity(pool()?.type) : undefined;
+  const hardPity = () => {
+    if (!analysisAvailable()) return undefined;
+    return props.game === "hkrpg"
+      ? hkrpgHardPity(pool()?.type)
+      : hk4eHardPity(pool()?.type);
+  };
   const barMax = createMemo(
     () =>
       pool()?.rows.reduce(
@@ -145,7 +153,9 @@ export function PullDashboard(props: {
       ) ?? 1
   );
   const supportsFeatured = () =>
-    analysisAvailable() && ["301", "302"].includes(pool()?.type ?? "");
+    props.game === "hkrpg"
+      ? ["11", "12"].includes(pool()?.type ?? "")
+      : analysisAvailable() && ["301", "302"].includes(pool()?.type ?? "");
 
   function name(row: PullReportRow) {
     const catalogName = row.item?.name;
@@ -220,8 +230,14 @@ export function PullDashboard(props: {
   function ItemImage(props: { row: PullReportRow }) {
     const [failed, setFailed] = createSignal<string[]>([]);
     const [local] = createResource(
-      () => props.row.item?.icon,
-      readCachedHk4ePortrait
+      () =>
+        currentGame() === "hkrpg"
+          ? props.row.pull.item_id
+          : props.row.item?.icon,
+      icon =>
+        currentGame() === "hkrpg"
+          ? readCachedHkrpgPortrait(icon)
+          : readCachedHk4ePortrait(icon)
     );
     const icon = () => {
       const cached = local();

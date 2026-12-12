@@ -7,6 +7,7 @@ import {
 } from "@platform/neutralino";
 import { exec2 } from "@runtime/command-runner";
 import type { Pull } from "./uigf";
+import type { PullGame } from "./games";
 
 export type OnlineHistoryStatus =
   | "complete"
@@ -55,7 +56,7 @@ function historyProgressReader(
       } else if (
         value.phase === "online" &&
         typeof value.pool === "string" &&
-        /^(100|200|301|302|500)$/.test(value.pool) &&
+        /^(100|200|301|302|500|1|2|11|12)$/.test(value.pool) &&
         typeof value.pages === "number" &&
         Number.isSafeInteger(value.pages) &&
         value.pages >= 0 &&
@@ -79,19 +80,30 @@ export async function readGameHistory(
   executable: string | undefined,
   winePrefix: string | undefined,
   fetchOnline?: boolean,
-  onProgress?: (progress: HistoryProgress) => void
+  onProgress?: (progress: HistoryProgress) => void,
+  game: PullGame = "hk4e"
 ): Promise<HistoryReply> {
   try {
     const users = winePrefix && join(winePrefix, "drive_c/users");
-    const folder = getGameUserDataFolder("hk4e_cn");
+    const servers =
+      game === "hk4e"
+        ? ["hk4e_cn"]
+        : game === "hkrpg"
+        ? ["hkrpg_cn", "hkrpg_global"]
+        : ["nap_cn", "nap_global"];
     const directories: string[] = [];
-    if (users && folder) {
+    if (users) {
       const entries = await readDirectory(users).catch(() => []);
       for (const { entry, type } of entries) {
-        if (type === "DIRECTORY" && ![".", "..", "Public"].includes(entry))
-          directories.push(
-            resolve(join(users, entry, "AppData/LocalLow", folder))
-          );
+        if (type !== "DIRECTORY" || [".", "..", "Public"].includes(entry))
+          continue;
+        for (const server of servers) {
+          const folder = getGameUserDataFolder(server);
+          if (folder)
+            directories.push(
+              resolve(join(users, entry, "AppData/LocalLow", folder))
+            );
+        }
       }
     }
     const executableName =
@@ -111,6 +123,7 @@ export async function readGameHistory(
           directories,
           fetchOnline,
           reportProgress: onProgress ? true : undefined,
+          game,
         }),
         onStdErr: onProgress && historyProgressReader(onProgress),
       }

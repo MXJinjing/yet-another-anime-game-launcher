@@ -8,12 +8,21 @@ private enum WishHistoryFailure: Error {
 }
 let poolTypes = ["301", "302", "200", "500", "100"]
 
+private func supportedPoolTypes(for game: String) -> Set<String> {
+    switch game {
+    case "hkrpg": return ["1", "2", "11", "12"]
+    case "nap": return ["1", "2", "3", "4", "5"]
+    default: return Set(poolTypes)
+    }
+}
+
 func digits(_ value: Any?) -> String? {
     let text = value as? String ?? (value as? Int).map(String.init)
     return text?.range(of: #"^[0-9]{1,19}$"#, options: .regularExpression) == nil ? nil : text
 }
 
 struct History {
+    var game: String = "hk4e"
     var byUID: [String: [String: [String: String]]] = [:]
 
     var accounts: [Fields] {
@@ -27,7 +36,7 @@ struct History {
         var batchUID: String?
         for row in rows {
             guard let role = digits(row["uid"]),
-                  row["region"] == nil || row["region"] as? String == "cn_gf01",
+                  game != "hk4e" || row["region"] == nil || row["region"] as? String == "cn_gf01",
                   let id = digits(row["id"]), let type = digits(row["gacha_type"]),
                   let time = row["time"] as? String,
                   time.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"#,
@@ -36,8 +45,8 @@ struct History {
             else { throw WishHistoryFailure.invalid }
             guard batchUID == nil || role == batchUID else { throw WishHistoryFailure.historyMismatch }
             batchUID = role
-            let normalized = type == "400" ? "301" : type
-            guard poolTypes.contains(normalized)
+            let normalized = game == "hk4e" && type == "400" ? "301" : type
+            guard supportedPoolTypes(for: game).contains(normalized)
             else { throw WishHistoryFailure.invalid }
             var pull = ["id": id, "gacha_type": type, "uigf_gacha_type": normalized,
                         "time": time, "rank_type": rank]
@@ -91,7 +100,7 @@ private func cacheDirectories(installCache: String?, userData: [String]) -> [URL
     return directories
 }
 
-private func cacheFiles(in directories: [URL]) -> [URL] {
+func cacheFiles(in directories: [URL]) -> [URL] {
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
     var candidates: [(URL, Date)] = []
     for directory in directories {
@@ -117,7 +126,7 @@ private let responseLimit = 131_072
 private func appendResponse(_ data: Data, history: inout History) {
     if let response = (try? JSONSerialization.jsonObject(with: data)) as? Fields,
        response["retcode"] as? Int == 0, let body = response["data"] as? Fields,
-       body["region"] == nil || body["region"] as? String == "cn_gf01",
+       history.game != "hk4e" || body["region"] == nil || body["region"] as? String == "cn_gf01",
        let list = body["list"] as? [Fields], list.count <= 20 {
         try? history.append(list)
     }
@@ -271,6 +280,7 @@ private struct HistoryRequest: Decodable {
     let directories: [String]
     let fetchOnline: Bool?
     let reportProgress: Bool?
+    let game: String?
 }
 
 #if !WISH_HISTORY_TEST
@@ -286,21 +296,32 @@ private enum Main {
         let requestData = FileHandle.standardInput.readDataToEndOfFile()
         var result: Fields = ["state": "invalid"]
         if let request = try? JSONDecoder().decode(HistoryRequest.self, from: requestData) {
+            let game = request.game ?? "hk4e"
             var accounts: [Fields] = []
+            let directories = cacheDirectories(installCache: request.installCache, userData: request.directories)
             if request.fetchOnline == true, #available(macOS 12, *) {
-                let sync = await syncWishHistory(in: request.directories) { pool, pages, records in
-                    report(["phase": "online", "pool": pool, "pages": pages, "records": records],
-                           enabled: request.reportProgress == true)
+                var sync: WishSyncResult?
+                if game == "hk4e" {
+                    sync = await syncWishHistory(in: request.directories) { pool, pages, records in
+                        report(["phase": "online", "pool": pool, "pages": pages, "records": records],
+                               enabled: request.reportProgress == true)
+                    }
+                } else if game == "hkrpg" {
+                    sync = await syncHkrpgWishHistory(in: directories) { pool, pages, records in
+                        report(["phase": "online", "pool": pool, "pages": pages, "records": records],
+                               enabled: request.reportProgress == true)
+                    }
                 }
-                result["onlineStatus"] = sync.status.rawValue
-                accounts = sync.history.accounts
-                if !accounts.isEmpty { result["source"] = "online" }
+                if let sync = sync {
+                    result["onlineStatus"] = sync.status.rawValue
+                    accounts = sync.history.accounts
+                    if !accounts.isEmpty { result["source"] = "online" }
+                }
             }
             if accounts.isEmpty {
                 report(["phase": "cache"], enabled: request.reportProgress == true)
-                var cache = History()
+                var cache = History(game: game)
                 var remaining = 64 * 1024 * 1024
-                let directories = cacheDirectories(installCache: request.installCache, userData: request.directories)
                 for directory in directories {
                     BlockCache(directory: directory).readHistory(history: &cache, budget: &remaining)
                 }

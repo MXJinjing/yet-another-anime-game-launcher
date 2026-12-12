@@ -1,5 +1,5 @@
 import { CURRENT_YAAGL_VERSION } from "../constants/version";
-import { pullGames, type PullGame } from "./games";
+import { pullGames, uidTimezone, type PullGame } from "./games";
 
 export type Pull = {
   id: string;
@@ -83,7 +83,7 @@ function parsePull(value: unknown, game: PullGame): Pull {
     pull[field] = fieldValue;
   }
   if (game === "hk4e") digits(pull.uigf_gacha_type);
-  if (game === "hkrpg") digits(pull.gacha_id);
+  if (game === "hkrpg" && pull.gacha_id !== undefined) digits(pull.gacha_id);
   return pull;
 }
 
@@ -114,10 +114,9 @@ function parseLegacyAccount(info: Record<string, unknown>, list: unknown) {
     if (recordUid !== undefined && parseUid(recordUid) !== uid)
       return invalid();
   }
-  const serverTimezones: Record<string, number> = { "6": -5, "7": 1 };
   const timezone =
     info.region_time_zone === undefined
-      ? serverTimezones[uid[0]] ?? 8
+      ? uidTimezone(uid)
       : info.region_time_zone;
   return parseAccount({ uid, timezone, lang: info.lang, list }, "hk4e");
 }

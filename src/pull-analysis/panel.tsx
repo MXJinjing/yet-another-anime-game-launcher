@@ -10,7 +10,7 @@ import { AppModal, AppModalButton } from "@src/components/app-modal";
 import settingsIcon from "@src/assets/icons/settings.svg";
 import { chooseSavePath } from "@platform/macos/save-dialog";
 import { open, readFile, writeFile } from "@platform/neutralino";
-import { pullPoolTabs, type PullGame } from "./games";
+import { pullPoolTabs, uidTimezone, type PullGame } from "./games";
 import { PullDashboard, pullPoolLabel } from "./pull-dashboard";
 import { PullSettings } from "./pull-settings";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
@@ -76,7 +76,8 @@ export function PullAnalysisDialog(props: {
   const [poolType, setPoolType] = createSignal("");
   const [visiblePulls, setVisiblePulls] = createSignal(50);
   let archiveRead = 0;
-  const historyAvailable = () => props.game === "hk4e";
+  const historyAvailable = () =>
+    props.game === "hk4e" || props.game === "hkrpg";
   const accounts = () => archive()[props.game] ?? [];
   const active = createMemo(
     () =>
@@ -215,7 +216,8 @@ export function PullAnalysisDialog(props: {
         props.executable,
         props.winePrefix,
         true,
-        setSyncProgress
+        setSyncProgress,
+        props.game
       );
       const syncDetail = historySyncDetail(reply.onlineStatus);
       if (reply.state !== "ok") {
@@ -237,28 +239,23 @@ export function PullAnalysisDialog(props: {
         );
         return;
       }
+      const accounts = reply.accounts.map(account => ({
+        uid: account.uid,
+        timezone: uidTimezone(account.uid),
+        lang: "zh-cn",
+        sources: ["game"] as ("file" | "game")[],
+        list: account.list.map(pull => ({
+          ...pull,
+          item_id: pull.item_id || catalogByName.get(pull.name ?? "") || "",
+        })),
+      }));
       const incoming = parseUigf(
-        exportUigf(
-          {
-            hk4e: reply.accounts.map(account => ({
-              uid: account.uid,
-              timezone: 8,
-              lang: "zh-cn",
-              sources: ["game"],
-              list: account.list.map(pull => ({
-                ...pull,
-                item_id:
-                  pull.item_id || catalogByName.get(pull.name ?? "") || "",
-              })),
-            })),
-          },
-          true
-        ),
+        exportUigf({ [props.game]: accounts } as GachaArchive, true),
         true
       );
       setSyncProgress("saving");
       await mergeIncoming(incoming);
-      if (props.game === "hk4e") {
+      if (props.game === "hk4e" || props.game === "hkrpg") {
         setSelectedUid(uid =>
           reply.accounts.some(account => account.uid === uid)
             ? uid
@@ -437,7 +434,7 @@ export function PullAnalysisDialog(props: {
     if (progress === "saving") return t("正在合并记录…", "Merging records…");
     if (progress.phase === "cache")
       return t("正在读取游戏缓存…", "Reading the game cache…");
-    const pool = pullPoolLabel("hk4e", progress.pool, t);
+    const pool = pullPoolLabel(props.game, progress.pool, t);
     return t(
       `${pool} · 已读 ${progress.pages} 页 · 累计 ${progress.records} 条`,
       `${pool} · ${progress.pages} pages read · ${progress.records} records total`

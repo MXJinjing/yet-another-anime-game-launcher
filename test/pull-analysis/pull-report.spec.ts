@@ -276,4 +276,29 @@ describe("pull report", () => {
       undefined,
     ]);
   });
+
+  it("marks HSR event-warp guarantees across a lost 50/50", () => {
+    const event = (id: string, name: string) =>
+      pull(id, "5", { gacha_type: "11", name });
+    const [pool] = createPullReport(
+      account([
+        event("1", "姬子"),
+        pull("2", "3", { gacha_type: "11" }),
+        event("3", "黄泉"),
+        event("4", "姬子"),
+      ]),
+      "hkrpg"
+    ).pools;
+    expect(
+      pool.rows
+        .filter(row => row.pull.rank_type === "5")
+        .map(row => ({ featured: row.featured, guaranteed: row.guaranteed }))
+    ).toEqual([
+      { featured: false, guaranteed: undefined },
+      { featured: true, guaranteed: true },
+      { featured: false, guaranteed: false },
+    ]);
+    expect(pool.classified).toBe(3);
+    expect(pool.hits).toBe(1);
+  });
 });

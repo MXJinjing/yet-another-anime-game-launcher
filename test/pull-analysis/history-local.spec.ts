@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { getGameUserDataFolder } from "@src/clients/game-data-paths";
 import { readDirectory, resolveSidecarPath } from "@platform/neutralino";
 import { exec2 } from "@runtime/command-runner";
 import { readGameHistory } from "../../src/pull-analysis/history-local";
 
 vi.mock("@src/clients/game-data-paths", () => ({
-  getGameUserDataFolder: () => "Company/Client",
+  getGameUserDataFolder: vi.fn(() => "Company/Client"),
 }));
 vi.mock("@platform/neutralino", () => ({
   readDirectory: vi.fn(),
@@ -44,6 +45,7 @@ it("passes only the configured local cache locations to the offline helper", asy
   expect(JSON.parse(stdIn ?? "")).toEqual({
     installCache: "/Game Files/Client_Data/webCaches",
     directories: ["/wine/drive_c/users/runner/AppData/LocalLow/Company/Client"],
+    game: "hk4e",
   });
 });
 
@@ -72,6 +74,41 @@ it("enables game authorization only for an explicit online read", async () => {
   expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toEqual({
     directories: [],
     fetchOnline: true,
+    game: "hk4e",
+  });
+});
+
+it("scans both regional folders when reading HSR history", async () => {
+  vi.mocked(resolveSidecarPath).mockResolvedValue("/sidecar/wish-history");
+  vi.mocked(getGameUserDataFolder).mockImplementation(
+    (server: string) => `Company/${server}`
+  );
+  vi.mocked(readDirectory).mockResolvedValue([
+    { entry: "runner", type: "DIRECTORY" },
+  ]);
+  run.mockResolvedValue({
+    pid: 1,
+    stdErr: "",
+    exitCode: 0,
+    stdOut: JSON.stringify({ state: "no-history" }),
+  });
+
+  await readGameHistory(
+    "/Game Files",
+    "StarRail.exe",
+    "/wine",
+    false,
+    undefined,
+    "hkrpg"
+  );
+  expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toEqual({
+    installCache: "/Game Files/StarRail_Data/webCaches",
+    fetchOnline: false,
+    directories: [
+      "/wine/drive_c/users/runner/AppData/LocalLow/Company/hkrpg_cn",
+      "/wine/drive_c/users/runner/AppData/LocalLow/Company/hkrpg_global",
+    ],
+    game: "hkrpg",
   });
 });
 

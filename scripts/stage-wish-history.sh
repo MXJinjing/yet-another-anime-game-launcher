@@ -12,9 +12,12 @@ mkdir -p "$(dirname "$destination")"
 constants="$(mktemp -d "${TMPDIR:-/tmp}/yaaglm-wish-history.XXXXXX")"
 trap 'rm -rf "$constants"' EXIT
 node - "$root/src/constants/yaaglm-config.secret.json" > "$constants/WishHistoryService.swift" <<'NODE'
-const { hk4eCnWishHistory } = require(process.argv[2]);
+const { hk4eCnWishHistory, hkrpgWishHistory } = require(process.argv[2]);
 console.log("let wishHistoryPageHost = " + JSON.stringify(hk4eCnWishHistory.pageHost));
 console.log("let wishHistoryAPI = " + JSON.stringify(hk4eCnWishHistory.api));
+console.log("let hkrpgWishHistoryPageHosts = " + JSON.stringify(hkrpgWishHistory.pageHosts));
+console.log("let hkrpgCnHistoryAPI = " + JSON.stringify(hkrpgWishHistory.cnAPI));
+console.log("let hkrpgOsHistoryAPI = " + JSON.stringify(hkrpgWishHistory.osAPI));
 NODE
 swiftc -O -parse-as-library -target "$target" \
   "$root/native/wish-history.swift" "$root/native/wish-history-online.swift" \
