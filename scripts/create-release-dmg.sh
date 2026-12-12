@@ -18,6 +18,8 @@ mkdir "$payload"
 ditto "$app" "$payload/$app_name"
 ln -s /Applications "$payload/Applications"
 
+sync
+
 hdiutil create -quiet -format UDZO -fs HFS+ -volname "${app_name%.app}" \
   -srcfolder "$payload" "$image"
 hdiutil verify -quiet "$image"
