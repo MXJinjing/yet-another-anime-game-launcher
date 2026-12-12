@@ -18,6 +18,7 @@ import { initialCatalog } from "./hk4e-catalog";
 import {
   readGameHistory,
   type HistoryProgress,
+  type HistoryReply,
   type OnlineHistoryStatus,
 } from "./history-local";
 import {
@@ -37,6 +38,19 @@ import {
 import "./panel.css";
 
 export type PullArchiveStatus = number | "loading" | "unavailable";
+
+type ReadSource = "online" | "cache" | "file";
+type ReadDialog =
+  | { step: "choose" }
+  | { step: "reading"; mode: "online" | "cache" }
+  | {
+      step: "confirm";
+      incoming: GachaArchive;
+      count: number;
+      source: ReadSource;
+      detail?: string;
+    }
+  | { step: "problem"; detail: string };
 
 export function PullAnalysisDialog(props: {
   opened: boolean;
@@ -66,6 +80,11 @@ export function PullAnalysisDialog(props: {
   const [syncProgress, setSyncProgress] = createSignal<
     HistoryProgress | "saving"
   >();
+  const [readDialog, setReadDialog] = createSignal<ReadDialog>();
+  const [lastRead, setLastRead] = createSignal<{
+    label: string;
+    detail?: string;
+  }>();
   const catalogItems = new Map(
     initialCatalog.items.map(item => [item.id, item])
   );
@@ -139,11 +158,19 @@ export function PullAnalysisDialog(props: {
       () => [props.opened, props.game] as const,
       ([opened]) => {
         setPullSettings(false);
+        if (!syncing()) setReadDialog(undefined);
         if (opened) {
           setPoolType("");
           setVisiblePulls(50);
         }
       }
+    )
+  );
+  createEffect(
+    on(
+      () => props.game,
+      () => setLastRead(undefined),
+      { defer: true }
     )
   );
   createEffect(() => {
@@ -194,7 +221,67 @@ export function PullAnalysisDialog(props: {
     }
   }
 
-  async function importGame() {
+  function historyNoun() {
+    return props.game === "hkrpg"
+      ? t("跃迁历史", "Warp History")
+      : t("祈愿历史", "Wish History");
+  }
+
+  function openReadDialog() {
+    if (importBusy() || !historyAvailable()) return;
+    if (!props.gameInstalled) {
+      notifyPullAnalysis(
+        "warning",
+        t("游戏尚未安装", "Game is not installed"),
+        t(
+          "请先安装游戏，或导入 UIGF 文件。",
+          "Install the game first, or import a UIGF file."
+        )
+      );
+      return;
+    }
+    setReadDialog({ step: "choose" });
+  }
+
+  function closeReadDialog() {
+    if (!syncing()) setReadDialog(undefined);
+  }
+
+  function confirmRead() {
+    const dialog = readDialog();
+    return dialog?.step === "confirm" ? dialog : undefined;
+  }
+
+  function problemRead() {
+    const dialog = readDialog();
+    return dialog?.step === "problem" ? dialog : undefined;
+  }
+
+  function readingMode() {
+    const dialog = readDialog();
+    return dialog?.step === "reading" ? dialog.mode : undefined;
+  }
+
+  function archiveFromReply(
+    reply: Extract<HistoryReply, { state: "ok" }>
+  ): GachaArchive {
+    const accounts = reply.accounts.map(account => ({
+      uid: account.uid,
+      timezone: uidTimezone(account.uid),
+      lang: "zh-cn",
+      sources: ["game"] as ("file" | "game")[],
+      list: account.list.map(pull => ({
+        ...pull,
+        item_id: pull.item_id || catalogByName.get(pull.name ?? "") || "",
+      })),
+    }));
+    return parseUigf(
+      exportUigf({ [props.game]: accounts } as GachaArchive, true),
+      true
+    );
+  }
+
+  async function readGame(mode: "online" | "cache") {
     if (importBusy() || !historyAvailable()) return;
     if (!props.gameInstalled) {
       notifyPullAnalysis(
@@ -210,81 +297,136 @@ export function PullAnalysisDialog(props: {
     setImportBusy(true);
     setSyncing(true);
     setSyncProgress(undefined);
+    setReadDialog({ step: "reading", mode });
     try {
       const reply = await readGameHistory(
         props.installDir,
         props.executable,
         props.winePrefix,
-        true,
+        mode === "online",
         setSyncProgress,
         props.game
       );
-      const syncDetail = historySyncDetail(reply.onlineStatus);
+      const detail = historySyncDetail(reply.onlineStatus);
       if (reply.state !== "ok") {
-        const detail =
-          syncDetail ??
-          (reply.state === "no-history"
-            ? t(
-                "请先在游戏内打开并翻阅祈愿历史，或导入 UIGF 文件。",
-                "Open and browse Wish History in the game, or import a UIGF file."
-              )
-            : t(
-                "无法读取本地游戏缓存。",
-                "Could not read the local game cache."
-              ));
-        notifyPullAnalysis(
-          "warning",
-          t("未读入祈愿记录", "Wish History was not imported"),
-          detail
-        );
+        setReadDialog({
+          step: "problem",
+          detail:
+            detail ??
+            (reply.state === "no-history"
+              ? t(
+                  `没有读到${historyNoun()}。请先在游戏内打开${historyNoun()}，或改为只读本地缓存。`,
+                  `No ${historyNoun()} was found. Open it in the game first, or read the local cache instead.`
+                )
+              : t(
+                  "无法读取本地游戏缓存。",
+                  "Could not read the local game cache."
+                )),
+        });
         return;
       }
-      const accounts = reply.accounts.map(account => ({
-        uid: account.uid,
-        timezone: uidTimezone(account.uid),
-        lang: "zh-cn",
-        sources: ["game"] as ("file" | "game")[],
-        list: account.list.map(pull => ({
-          ...pull,
-          item_id: pull.item_id || catalogByName.get(pull.name ?? "") || "",
-        })),
-      }));
-      const incoming = parseUigf(
-        exportUigf({ [props.game]: accounts } as GachaArchive, true),
-        true
+      const incoming = archiveFromReply(reply);
+      const count = reply.accounts.reduce(
+        (total, account) => total + account.list.length,
+        0
       );
-      setSyncProgress("saving");
-      await mergeIncoming(incoming);
-      if (props.game === "hk4e" || props.game === "hkrpg") {
-        setSelectedUid(uid =>
-          reply.accounts.some(account => account.uid === uid)
-            ? uid
-            : reply.accounts[0]?.uid ?? ""
-        );
-        setPoolType("");
+      if (!count) {
+        setReadDialog({
+          step: "problem",
+          detail: t(
+            `没有读到${historyNoun()}。请先在游戏内打开${historyNoun()}，或改为只读本地缓存。`,
+            `No ${historyNoun()} was found. Open it in the game first, or read the local cache instead.`
+          ),
+        });
+        return;
       }
-      notifyPullAnalysis(
-        syncDetail ? "warning" : "success",
-        reply.source === "online"
-          ? syncDetail
-            ? t("已合并部分祈愿记录", "Merged available wish records")
-            : t("已同步祈愿记录", "Synced wish records")
-          : t("已合并游戏缓存", "Merged game cache"),
-        syncDetail
-      );
+      const source: ReadSource = reply.source === "online" ? "online" : "cache";
+      setReadDialog({
+        step: "confirm",
+        incoming,
+        count,
+        source,
+        detail:
+          source === "cache"
+            ? detail ??
+              t(
+                "读取的是本地缓存，记录可能不完整。",
+                "This reads the local cache and may be incomplete."
+              )
+            : undefined,
+      });
     } catch {
-      notifyPullAnalysis(
-        "warning",
-        t(
-          "游戏记录无法导入，原有档案已保留。",
-          "Game history import failed. Your archive is intact."
-        )
-      );
+      setReadDialog({
+        step: "problem",
+        detail: t(
+          "读取抽卡记录失败，原有档案已保留。",
+          "Could not read pull history. Your archive is intact."
+        ),
+      });
     } finally {
       setSyncing(false);
       setSyncProgress(undefined);
       setImportBusy(false);
       if (!archiveLoaded()) loadArchive();
+    }
+  }
+
+  async function mergeRead(dialog: Extract<ReadDialog, { step: "confirm" }>) {
+    if (importBusy()) return;
+    setImportBusy(true);
+    setSyncProgress("saving");
+    try {
+      await mergeIncoming(dialog.incoming);
+      if (
+        dialog.source !== "file" &&
+        (props.game === "hk4e" || props.game === "hkrpg")
+      ) {
+        const uids = (dialog.incoming[props.game] ?? []).map(
+          account => account.uid
+        );
+        setSelectedUid(uid => (uids.includes(uid) ? uid : uids[0] ?? ""));
+        setPoolType("");
+      }
+      const label =
+        dialog.source === "online"
+          ? t("在线读取完成", "Online read complete")
+          : dialog.source === "cache"
+          ? t("已合并本地缓存", "Merged local cache")
+          : t("已合并文件记录", "Merged file records");
+      setLastRead({
+        label,
+        detail: t(`${dialog.count} 条`, `${dialog.count} records`),
+      });
+      const title =
+        dialog.source === "online"
+          ? t("已同步祈愿记录", "Synced wish records")
+          : dialog.source === "cache"
+          ? t("已合并游戏缓存", "Merged game cache")
+          : t("导入完成", "Import complete");
+      notifyPullAnalysis(
+        dialog.source === "cache" ? "warning" : "success",
+        title,
+        dialog.detail
+      );
+      setReadDialog(undefined);
+    } catch {
+      notifyPullAnalysis(
+        "danger",
+        t(
+          "游戏记录无法导入，原有档案已保留。",
+          "Game history import failed. Your archive is intact."
+        )
+      );
+      setReadDialog({
+        step: "problem",
+        detail: t(
+          "合并抽卡记录失败，原有档案已保留。",
+          "Could not merge pull history. Your archive is intact."
+        ),
+      });
+    } finally {
+      setImportBusy(false);
+      setSyncProgress(undefined);
     }
   }
 
@@ -317,19 +459,25 @@ export function PullAnalysisDialog(props: {
           account.sources = ["file"];
           count += account.list.length;
         }
-      progressNotice.update(
-        t(
-          `正在合并并保存 ${count} 条记录…`,
-          `Merging and saving ${count} records…`
-        )
-      );
-      await mergeIncoming(incoming);
       progressNotice.close();
-      notifyPullAnalysis(
-        "success",
-        t("导入完成", "Import complete"),
-        t(`已读取并合并 ${count} 条记录。`, `Read and merged ${count} records.`)
-      );
+      setPullSettings(false);
+      if (!count) {
+        notifyPullAnalysis(
+          "warning",
+          t("文件中没有记录", "No records in file"),
+          t(
+            "请选择包含抽卡记录的 UIGF 文件。",
+            "Choose a UIGF file with pull records."
+          )
+        );
+        return;
+      }
+      setReadDialog({
+        step: "confirm",
+        incoming,
+        count,
+        source: "file",
+      });
     } catch {
       progressNotice.close();
       notifyPullAnalysis(
@@ -453,7 +601,7 @@ export function PullAnalysisDialog(props: {
           type="button"
           aria-busy={syncing()}
           disabled={importBusy()}
-          onClick={() => void importGame()}
+          onClick={openReadDialog}
         >
           <svg
             class="pull-analysis-refresh-icon"
@@ -471,9 +619,7 @@ export function PullAnalysisDialog(props: {
             <path d="M4.9 9a8 8 0 0 1 13-3l2.1 4M4 14l2.1 4a8 8 0 0 0 13-3" />
           </svg>
           <span class="pull-analysis-refresh-label">
-            <span aria-hidden={syncing()}>
-              {t("从游戏读取", "Read from game")}
-            </span>
+            <span aria-hidden={syncing()}>{t("读取记录", "Read records")}</span>
             <span aria-hidden={!syncing()}>{t("读取中…", "Reading…")}</span>
           </span>
         </button>
@@ -505,7 +651,7 @@ export function PullAnalysisDialog(props: {
       <AppModal
         opened={props.opened}
         onClose={() => {
-          if (!pullSettings()) props.onClose();
+          if (!pullSettings() && !readDialog()) props.onClose();
         }}
         contentClass="pull-analysis-modal pull-analysis-pull-modal window-no-drag"
         bodyClass="pull-analysis-modal-body"
@@ -562,34 +708,174 @@ export function PullAnalysisDialog(props: {
             }
           >
             {report => (
-              <PullDashboard
-                t={t}
-                game={props.game}
-                catalog={props.game === "hk4e" ? catalogItems : undefined}
-                accounts={accounts()}
-                account={report().account}
-                historyProgress={syncing() ? syncProgressText() : undefined}
-                historyControls={
-                  <>
-                    <HistoryRefresh />
-                    <SettingsButton />
-                  </>
-                }
-                summary={report().summary}
-                poolType={currentPool()}
-                poolTabs={poolTabs()}
-                visiblePulls={visiblePulls()}
-                onAccountChange={uid => {
-                  setSelectedUid(uid);
-                  setPoolType("");
-                  setVisiblePulls(50);
-                }}
-                onPoolChange={type => {
-                  setPoolType(type);
-                  setVisiblePulls(50);
-                }}
-                onShowMore={() => setVisiblePulls(count => count + 50)}
-              />
+              <>
+                <Show when={lastRead()}>
+                  {status => (
+                    <p class="pull-analysis-read-status">
+                      {status().label}
+                      {status().detail ? ` · ${status().detail}` : ""}
+                    </p>
+                  )}
+                </Show>
+                <PullDashboard
+                  t={t}
+                  game={props.game}
+                  catalog={props.game === "hk4e" ? catalogItems : undefined}
+                  accounts={accounts()}
+                  account={report().account}
+                  historyProgress={syncing() ? syncProgressText() : undefined}
+                  historyControls={
+                    <>
+                      <HistoryRefresh />
+                      <SettingsButton />
+                    </>
+                  }
+                  summary={report().summary}
+                  poolType={currentPool()}
+                  poolTabs={poolTabs()}
+                  visiblePulls={visiblePulls()}
+                  onAccountChange={uid => {
+                    setSelectedUid(uid);
+                    setPoolType("");
+                    setVisiblePulls(50);
+                  }}
+                  onPoolChange={type => {
+                    setPoolType(type);
+                    setVisiblePulls(50);
+                  }}
+                  onShowMore={() => setVisiblePulls(count => count + 50)}
+                />
+              </>
+            )}
+          </Show>
+        </div>
+      </AppModal>
+      <AppModal
+        opened={props.opened && !!readDialog()}
+        onClose={closeReadDialog}
+        overlayClass="app-modal-overlay--nested pull-analysis-settings-overlay"
+        contentClass="app-modal-content--nested pull-analysis-modal pull-analysis-read-modal window-no-drag"
+        bodyClass="pull-analysis-modal-body"
+        title={
+          <strong class="pull-analysis-pull-title">
+            {t("读取抽卡记录", "Read pull history")}
+          </strong>
+        }
+        maxWidth={520}
+      >
+        <div class="pull-analysis-panel" style={panelTheme()}>
+          <Show when={readDialog()?.step === "choose"}>
+            <div class="pull-analysis-read-dialog">
+              <h3>
+                {t(
+                  "要从游戏读取抽卡记录吗？",
+                  "Read pull history from the game?"
+                )}
+              </h3>
+              <p class="pull-analysis-muted">
+                {t(
+                  "在线读取更完整，但可能需要在游戏内打开一次历史页面。",
+                  "Online reading is more complete, but may require opening the in-game history page once."
+                )}
+              </p>
+              <div class="pull-analysis-read-actions">
+                <AppModalButton onClick={() => void readGame("online")}>
+                  {t("在线读取", "Read online")}
+                </AppModalButton>
+                <AppModalButton
+                  variant="secondary"
+                  onClick={() => void readGame("cache")}
+                >
+                  {t("只读本地缓存", "Read local cache only")}
+                </AppModalButton>
+                <AppModalButton variant="secondary" onClick={closeReadDialog}>
+                  {t("取消", "Cancel")}
+                </AppModalButton>
+              </div>
+            </div>
+          </Show>
+
+          <Show when={readDialog()?.step === "reading"}>
+            <div
+              class="pull-analysis-read-dialog"
+              role="status"
+              aria-live="polite"
+            >
+              <h3>
+                {readingMode() === "online"
+                  ? t("正在在线读取…", "Reading online…")
+                  : t("正在读取本地缓存…", "Reading local cache…")}
+              </h3>
+              <p class="pull-analysis-muted">{syncProgressText()}</p>
+            </div>
+          </Show>
+
+          <Show when={confirmRead()}>
+            {dialog => (
+              <div class="pull-analysis-read-dialog">
+                <h3>
+                  {dialog().source === "online"
+                    ? t("在线读取完成", "Online read complete")
+                    : dialog().source === "cache"
+                    ? t("已读取本地缓存", "Local cache read")
+                    : t("文件读取完成", "File read complete")}
+                </h3>
+                <p>
+                  {t(
+                    `读取到 ${
+                      dialog().count
+                    } 条记录。是否合并到本地档案？已有记录不会被删除。`,
+                    `Read ${
+                      dialog().count
+                    } records. Merge them into the local archive? Existing records will not be deleted.`
+                  )}
+                </p>
+                <Show when={dialog().detail}>
+                  <p class="pull-analysis-muted">{dialog().detail}</p>
+                </Show>
+                <div class="pull-analysis-read-actions">
+                  <AppModalButton
+                    disabled={importBusy()}
+                    onClick={() => void mergeRead(dialog())}
+                  >
+                    {t("合并", "Merge")}
+                  </AppModalButton>
+                  <Show when={dialog().source === "cache"}>
+                    <AppModalButton
+                      variant="secondary"
+                      onClick={() => void readGame("online")}
+                    >
+                      {t("重试在线读取", "Retry online read")}
+                    </AppModalButton>
+                  </Show>
+                  <AppModalButton variant="secondary" onClick={closeReadDialog}>
+                    {t("取消", "Cancel")}
+                  </AppModalButton>
+                </div>
+              </div>
+            )}
+          </Show>
+
+          <Show when={problemRead()}>
+            {dialog => (
+              <div class="pull-analysis-read-dialog">
+                <h3>{t("没有读入记录", "No records imported")}</h3>
+                <p>{dialog().detail}</p>
+                <div class="pull-analysis-read-actions">
+                  <AppModalButton onClick={() => void readGame("online")}>
+                    {t("在线读取", "Read online")}
+                  </AppModalButton>
+                  <AppModalButton
+                    variant="secondary"
+                    onClick={() => void readGame("cache")}
+                  >
+                    {t("只读本地缓存", "Read local cache only")}
+                  </AppModalButton>
+                  <AppModalButton variant="secondary" onClick={closeReadDialog}>
+                    {t("取消", "Cancel")}
+                  </AppModalButton>
+                </div>
+              </div>
             )}
           </Show>
         </div>
