@@ -10,7 +10,7 @@ let poolTypes = ["301", "302", "200", "500", "100"]
 
 private func supportedPoolTypes(for game: String) -> Set<String> {
     switch game {
-    case "hkrpg": return ["1", "2", "11", "12"]
+    case "hkrpg": return ["1", "2", "11", "12", "21", "22"]
     case "nap": return ["1", "2", "3", "4", "5"]
     default: return Set(poolTypes)
     }

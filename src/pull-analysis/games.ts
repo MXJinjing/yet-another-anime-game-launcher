@@ -20,8 +20,17 @@ export function pullAnalysisGameForChannel(channel: string, clientId: string) {
     : undefined;
 }
 
+const hkrpgPoolOrder = ["11", "12", "21", "22", "1", "2"];
+
 export function pullPoolTabs(game: PullGame, observed: readonly string[]) {
-  return game === "hk4e"
-    ? [...new Set(["301", "302", "200", "100", "500", ...observed])]
-    : observed;
+  if (game === "hk4e")
+    return [...new Set(["301", "302", "200", "100", "500", ...observed])];
+  if (game === "hkrpg") {
+    const visible = new Set([...observed, "21", "22"]);
+    return [
+      ...hkrpgPoolOrder.filter(type => visible.has(type)),
+      ...[...new Set(observed)].filter(type => !hkrpgPoolOrder.includes(type)),
+    ];
+  }
+  return observed;
 }
