@@ -100,7 +100,7 @@ private func cacheDirectories(installCache: String?, userData: [String]) -> [URL
     return directories
 }
 
-private func cacheFiles(in directories: [URL]) -> [URL] {
+func cacheFiles(in directories: [URL]) -> [URL] {
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
     var candidates: [(URL, Date)] = []
     for directory in directories {
@@ -298,20 +298,30 @@ private enum Main {
         if let request = try? JSONDecoder().decode(HistoryRequest.self, from: requestData) {
             let game = request.game ?? "hk4e"
             var accounts: [Fields] = []
-            if request.fetchOnline == true, game == "hk4e", #available(macOS 12, *) {
-                let sync = await syncWishHistory(in: request.directories) { pool, pages, records in
-                    report(["phase": "online", "pool": pool, "pages": pages, "records": records],
-                           enabled: request.reportProgress == true)
+            let directories = cacheDirectories(installCache: request.installCache, userData: request.directories)
+            if request.fetchOnline == true, #available(macOS 12, *) {
+                var sync: WishSyncResult?
+                if game == "hk4e" {
+                    sync = await syncWishHistory(in: request.directories) { pool, pages, records in
+                        report(["phase": "online", "pool": pool, "pages": pages, "records": records],
+                               enabled: request.reportProgress == true)
+                    }
+                } else if game == "hkrpg" {
+                    sync = await syncHkrpgWishHistory(in: directories) { pool, pages, records in
+                        report(["phase": "online", "pool": pool, "pages": pages, "records": records],
+                               enabled: request.reportProgress == true)
+                    }
                 }
-                result["onlineStatus"] = sync.status.rawValue
-                accounts = sync.history.accounts
-                if !accounts.isEmpty { result["source"] = "online" }
+                if let sync = sync {
+                    result["onlineStatus"] = sync.status.rawValue
+                    accounts = sync.history.accounts
+                    if !accounts.isEmpty { result["source"] = "online" }
+                }
             }
             if accounts.isEmpty {
                 report(["phase": "cache"], enabled: request.reportProgress == true)
                 var cache = History(game: game)
                 var remaining = 64 * 1024 * 1024
-                let directories = cacheDirectories(installCache: request.installCache, userData: request.directories)
                 for directory in directories {
                     BlockCache(directory: directory).readHistory(history: &cache, budget: &remaining)
                 }

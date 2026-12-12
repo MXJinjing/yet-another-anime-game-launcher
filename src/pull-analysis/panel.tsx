@@ -434,7 +434,7 @@ export function PullAnalysisDialog(props: {
     if (progress === "saving") return t("正在合并记录…", "Merging records…");
     if (progress.phase === "cache")
       return t("正在读取游戏缓存…", "Reading the game cache…");
-    const pool = pullPoolLabel("hk4e", progress.pool, t);
+    const pool = pullPoolLabel(props.game, progress.pool, t);
     return t(
       `${pool} · 已读 ${progress.pages} 页 · 累计 ${progress.records} 条`,
       `${pool} · ${progress.pages} pages read · ${progress.records} records total`

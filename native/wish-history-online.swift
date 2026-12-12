@@ -21,6 +21,8 @@ private let pageSize = 20
 private let maxPagesPerPool = 500
 private let logReadLimit = 4 * 1024 * 1024
 private let historyPagePath = #"^/hk4e/event/e[0-9]+gacha[-a-z0-9]*/index\.html$"#
+private let hkrpgHistoryPagePath = #"^/hkrpg/event/e[0-9]+gacha[^/]*/index\.html$"#
+private let hkrpgPoolTypes = ["11", "12", "1", "2"]
 private let forwardedParameters: Set<String> = [
     "auth_appid", "authkey", "authkey_ver", "device_type", "gacha_id",
     "game_biz", "game_version", "init_type", "lang", "no_joypad_close",
@@ -85,17 +87,65 @@ private func recentWishQuery(in directories: [String]) -> [URLQueryItem]? {
     return nil
 }
 
+private let hkrpgForwardedParameters: Set<String> = [
+    "auth_appid", "authkey", "authkey_ver", "device_type", "device_model",
+    "game_biz", "game_version", "gacha_id", "init_type", "lang", "os_system",
+    "plat_type", "region", "sign_type", "timestamp", "win_mode",
+]
+
+func hkrpgWishHistoryQuery(from text: String) -> [URLQueryItem]? {
+    let pattern = #"https://[^\s<>"\x00]+"#
+    let expression = try! NSRegularExpression(pattern: pattern)
+    let matches = expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
+    for match in matches.reversed() {
+        guard let range = Range(match.range, in: text), range.upperBound != range.lowerBound,
+              text[range].utf8.count <= 12_288,
+              let url = URLComponents(string: text[range].replacingOccurrences(of: "&amp;", with: "&")),
+              url.scheme == "https", let host = url.host,
+              hkrpgWishHistoryPageHosts.contains(host),
+              url.user == nil, url.password == nil, url.port == nil,
+              url.path.range(of: hkrpgHistoryPagePath, options: .regularExpression) != nil,
+              let items = url.queryItems
+        else { continue }
+        let query = items.filter { hkrpgForwardedParameters.contains($0.name) && $0.value?.isEmpty == false }
+        guard Set(query.map(\.name)).count == query.count,
+              let gameBiz = query.first(where: { $0.name == "game_biz" })?.value,
+              gameBiz == "hkrpg_cn" || gameBiz == "hkrpg_global",
+              query.contains(URLQueryItem(name: "auth_appid", value: "webview_gacha")),
+              let region = query.first(where: { $0.name == "region" })?.value,
+              region.hasPrefix("prod_"),
+              let authKey = query.first(where: { $0.name == "authkey" })?.value,
+              (1...8192).contains(authKey.utf8.count)
+        else { continue }
+        return query
+    }
+    return nil
+}
+
+private func recentHkrpgWishQuery(in directories: [URL]) -> [URLQueryItem]? {
+    for file in cacheFiles(in: directories) {
+        guard let data = try? Data(contentsOf: file), data.count <= 16_777_216 else { continue }
+        if let query = hkrpgWishHistoryQuery(from: String(decoding: data, as: UTF8.self)) {
+            return query
+        }
+    }
+    return nil
+}
+
 func paginateWishHistory(
+    game: String = "hk4e",
+    pools: [String] = poolTypes,
     request: (_ pool: String, _ page: Int, _ cursor: String) async throws -> [Fields],
     wait: () async throws -> Void,
     onProgress: WishPageProgress = { _, _, _ in }
 ) async -> WishSyncResult {
     var history = History()
+    history.game = game
     var account: String?
     var records = 0
     var firstRequest = true
     do {
-        for pool in poolTypes {
+        for pool in pools {
             var cursor: UInt64 = 0
             onProgress(pool, 0, records)
             for page in 1...maxPagesPerPool {
@@ -107,7 +157,8 @@ func paginateWishHistory(
                 var previous = cursor == 0 ? UInt64.max : cursor
                 for row in rows {
                     guard let uid = digits(row["uid"]), account == nil || uid == account,
-                          let type = digits(row["gacha_type"]), (type == "400" ? "301" : type) == pool,
+                          let type = digits(row["gacha_type"]),
+                          (game == "hk4e" && type == "400" ? "301" : type) == pool,
                           let id = digits(row["id"]).flatMap(UInt64.init),
                           id > 0, id < previous
                     else { throw WishSyncStatus.incomplete }
@@ -141,7 +192,7 @@ private final class NoWishHistoryRedirects: NSObject, URLSessionTaskDelegate {
 @available(macOS 12, *)
 private func wishHistoryPage(
     session: URLSession, endpoint: URLComponents, query: [URLQueryItem],
-    pool: String, page: Int, cursor: String
+    pool: String, page: Int, cursor: String, game: String = "hk4e"
 ) async throws -> [Fields] {
     var url = endpoint
     url.queryItems = query + [
@@ -181,7 +232,7 @@ private func wishHistoryPage(
     default: throw WishSyncStatus.unavailable
     }
     guard let page = response["data"] as? Fields,
-          page["region"] == nil || page["region"] as? String == "cn_gf01",
+          game != "hk4e" || page["region"] == nil || page["region"] as? String == "cn_gf01",
           let list = page["list"] as? [Fields]
     else { throw WishSyncStatus.incomplete }
     return list
@@ -207,6 +258,37 @@ func syncWishHistory(in directories: [String], onProgress: WishPageProgress) asy
         request: { pool, page, cursor in
             try await wishHistoryPage(session: session, endpoint: endpoint, query: query,
                                       pool: pool, page: page, cursor: cursor)
+        },
+        wait: { try await Task.sleep(nanoseconds: 1_000_000_000) },
+        onProgress: onProgress
+    )
+}
+
+@available(macOS 12, *)
+func syncHkrpgWishHistory(in directories: [URL], onProgress: WishPageProgress) async -> WishSyncResult {
+    guard let query = recentHkrpgWishQuery(in: directories),
+          let gameBiz = query.first(where: { $0.name == "game_biz" })?.value
+    else {
+        return WishSyncResult(status: .noLink, history: History())
+    }
+    let endpointString = gameBiz == "hkrpg_cn" ? hkrpgCnHistoryAPI : hkrpgOsHistoryAPI
+    guard let endpoint = URLComponents(string: endpointString), endpoint.scheme == "https" else {
+        return WishSyncResult(status: .unavailable, history: History())
+    }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.urlCache = nil
+    configuration.urlCredentialStorage = nil
+    configuration.timeoutIntervalForRequest = 12
+    configuration.timeoutIntervalForResource = 20
+    let session = URLSession(configuration: configuration, delegate: NoWishHistoryRedirects(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    return await paginateWishHistory(
+        game: "hkrpg",
+        pools: hkrpgPoolTypes,
+        request: { pool, page, cursor in
+            try await wishHistoryPage(session: session, endpoint: endpoint, query: query,
+                                      pool: pool, page: page, cursor: cursor, game: "hkrpg")
         },
         wait: { try await Task.sleep(nanoseconds: 1_000_000_000) },
         onProgress: onProgress
