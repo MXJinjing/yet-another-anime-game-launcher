@@ -22,7 +22,7 @@ private let maxPagesPerPool = 500
 private let logReadLimit = 4 * 1024 * 1024
 private let historyPagePath = #"^/hk4e/event/e[0-9]+gacha[-a-z0-9]*/index\.html$"#
 private let hkrpgHistoryPagePath = #"^/hkrpg/event/e[0-9]+gacha[^/]*/index\.html$"#
-private let hkrpgPoolTypes = ["11", "12", "1", "2"]
+private let hkrpgPoolTypes = ["11", "12", "21", "22", "1", "2"]
 private let forwardedParameters: Set<String> = [
     "auth_appid", "authkey", "authkey_ver", "device_type", "gacha_id",
     "game_biz", "game_version", "init_type", "lang", "no_joypad_close",
