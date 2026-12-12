@@ -899,6 +899,39 @@
   outline-offset: 2px;
 }
 
+.pull-analysis-read-status {
+  margin: 0 0 8px;
+  color: var(--miyo-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pull-analysis-read-dialog {
+  display: grid;
+  gap: 12px;
+  padding: 6px 2px 2px;
+}
+
+.pull-analysis-read-dialog h3 {
+  margin: 0;
+  color: var(--miyo-text);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.pull-analysis-read-dialog p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.pull-analysis-read-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 @media (max-width: 680px) {
   :root[data-launcher-appearance="light"] .pull-analysis-modal {
     --miyo-bg: var(--app-panel);
