@@ -179,6 +179,7 @@ private struct BlockCache {
     private static let allocationOffset = 80
     private static let maxEntryFileSize = headerSize + (headerSize - allocationOffset) * 8 * entrySize
     private static let historyEndpoint = Data("/getGachaLog?".utf8)
+    private static let linkHistoryEndpoint = Data("/getLdGachaLog?".utf8)
 
     private func file(_ name: String) -> (url: URL, size: Int)? {
         let url = directory.appendingPathComponent(name).resolvingSymlinksInPath()
@@ -249,16 +250,27 @@ private struct BlockCache {
             } else {
                 key = nil
             }
-            guard key?.range(of: Self.historyEndpoint) != nil,
+            guard let key,
+                  key.range(of: Self.historyEndpoint) != nil
+                    || key.range(of: Self.linkHistoryEndpoint) != nil,
                   let headers = stream(at: data.cacheWord(at: offset + 56),
                                        count: Int(data.cacheWord(at: offset + 40))),
-                  String(decoding: headers, as: UTF8.self).split(separator: "\0").contains(where: {
-                      $0.lowercased().replacingOccurrences(of: " ", with: "") == "content-encoding:br"
-                  }),
                   let body = stream(at: data.cacheWord(at: offset + 60),
-                                    count: Int(data.cacheWord(at: offset + 44))),
-                  let decoded = decodeBrotli(body)
+                                    count: Int(data.cacheWord(at: offset + 44)))
             else { continue }
+            let fields = String(decoding: headers, as: UTF8.self)
+                .split(separator: "\0")
+                .map { $0.lowercased().replacingOccurrences(of: " ", with: "") }
+            let encoding = fields.first { $0.hasPrefix("content-encoding:") }
+            let decoded: Data?
+            if encoding == "content-encoding:br" {
+                decoded = decodeBrotli(body)
+            } else if encoding == nil || encoding == "content-encoding:identity" {
+                decoded = body
+            } else {
+                continue
+            }
+            guard let decoded else { continue }
             appendResponse(decoded, history: &history)
         }
     }

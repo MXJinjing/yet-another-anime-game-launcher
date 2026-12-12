@@ -23,6 +23,8 @@ private let logReadLimit = 4 * 1024 * 1024
 private let historyPagePath = #"^/hk4e/event/e[0-9]+gacha[-a-z0-9]*/index\.html$"#
 private let hkrpgHistoryPagePath = #"^/hkrpg/event/e[0-9]+gacha[^/]*/index\.html$"#
 private let hkrpgPoolTypes = ["11", "12", "21", "22", "1", "2"]
+private let hkrpgLinkPoolTypes: Set<String> = ["21", "22"]
+private let hkrpgLinkAPIPath = "/getLdGachaLog"
 private let forwardedParameters: Set<String> = [
     "auth_appid", "authkey", "authkey_ver", "device_type", "gacha_id",
     "game_biz", "game_version", "init_type", "lang", "no_joypad_close",
@@ -272,7 +274,14 @@ func syncHkrpgWishHistory(in directories: [URL], onProgress: WishPageProgress) a
         return WishSyncResult(status: .noLink, history: History())
     }
     let endpointString = gameBiz == "hkrpg_cn" ? hkrpgCnHistoryAPI : hkrpgOsHistoryAPI
-    guard let endpoint = URLComponents(string: endpointString), endpoint.scheme == "https" else {
+    // Collaboration pools live behind a separate "link" endpoint. The regular
+    // warp endpoint returns an empty list for 21/22 even when records exist.
+    let linkEndpointString = endpointString.replacingOccurrences(
+        of: "/getGachaLog", with: hkrpgLinkAPIPath)
+    guard let endpoint = URLComponents(string: endpointString), endpoint.scheme == "https",
+          let linkEndpoint = URLComponents(string: linkEndpointString),
+          linkEndpoint.scheme == "https"
+    else {
         return WishSyncResult(status: .unavailable, history: History())
     }
     let configuration = URLSessionConfiguration.ephemeral
@@ -287,8 +296,9 @@ func syncHkrpgWishHistory(in directories: [URL], onProgress: WishPageProgress) a
         game: "hkrpg",
         pools: hkrpgPoolTypes,
         request: { pool, page, cursor in
-            try await wishHistoryPage(session: session, endpoint: endpoint, query: query,
-                                      pool: pool, page: page, cursor: cursor, game: "hkrpg")
+            let target = hkrpgLinkPoolTypes.contains(pool) ? linkEndpoint : endpoint
+            return try await wishHistoryPage(session: session, endpoint: target, query: query,
+                                             pool: pool, page: page, cursor: cursor, game: "hkrpg")
         },
         wait: { try await Task.sleep(nanoseconds: 1_000_000_000) },
         onProgress: onProgress
