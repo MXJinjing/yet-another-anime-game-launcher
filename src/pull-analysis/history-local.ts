@@ -56,7 +56,7 @@ function historyProgressReader(
       } else if (
         value.phase === "online" &&
         typeof value.pool === "string" &&
-        /^(100|200|301|302|500|1|2|11|12)$/.test(value.pool) &&
+        /^(100|200|301|302|500|1|2|11|12|21|22)$/.test(value.pool) &&
         typeof value.pages === "number" &&
         Number.isSafeInteger(value.pages) &&
         value.pages >= 0 &&

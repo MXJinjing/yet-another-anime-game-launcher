@@ -112,12 +112,14 @@ it("scans both regional folders when reading HSR history", async () => {
   });
 });
 
-it("streams complete progress events across split output chunks", async () => {
+it("streams complete progress events including collaboration pools", async () => {
   const progress = vi.fn();
   vi.mocked(resolveSidecarPath).mockResolvedValue("/sidecar/wish-history");
   run.mockImplementation(async (_, __, ___, ____, options) => {
     options?.onStdErr?.('log line\n{"phase":"online","pool":"301",');
-    options?.onStdErr?.('"pages":3,"records":60}\n{"phase":"cache"}\n');
+    options?.onStdErr?.(
+      '"pages":3,"records":60}\n{"phase":"online","pool":"21","pages":1,"records":5}\n{"phase":"cache"}\n'
+    );
     return {
       pid: 1,
       stdErr: "",
@@ -128,6 +130,7 @@ it("streams complete progress events across split output chunks", async () => {
   await readGameHistory(undefined, undefined, undefined, true, progress);
   expect(progress.mock.calls).toEqual([
     [{ phase: "online", pool: "301", pages: 3, records: 60 }],
+    [{ phase: "online", pool: "21", pages: 1, records: 5 }],
     [{ phase: "cache" }],
   ]);
   expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toHaveProperty(

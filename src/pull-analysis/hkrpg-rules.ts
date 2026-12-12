@@ -68,6 +68,8 @@ function normalizedName(pull: Pull) {
 
 export function hkrpgFeatured(pull: Pull, pool?: string): boolean | undefined {
   if (pull.rank_type !== "5") return undefined;
+  // Collaboration warps use a selectable off-UP pool, so their logs alone
+  // cannot distinguish the featured item from a chosen off-banner five-star.
   if (pool !== "11" && pool !== "12") return undefined;
   const ids = pool === "11" ? standardCharacterIds : standardLightConeIds;
   if (ids.has(pull.item_id)) return false;
