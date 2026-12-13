@@ -14,12 +14,18 @@ async function runAppleScript(lines: string[]): Promise<string> {
   const result = await Neutralino.os.execCommand(build(segments), {});
   if (result.exitCode !== 0) {
     const detail = `${result.stdErr ?? ""}\n${result.stdOut ?? ""}`.trim();
-    if (/not allowed|not authorized|Apple Events|Automation/i.test(detail)) {
+    if (
+      /Not authorized to send Apple events|not authorized to send Apple events/i.test(
+        detail
+      )
+    ) {
       throw new SafariLoginError(
         "Safari 没有允许自动读取。请到 系统设置 → 隐私与安全性 → 自动化，允许豆包控制 Safari 后重试。"
       );
     }
-    if (/JavaScript from Apple Events/i.test(detail)) {
+    if (
+      /do JavaScript|JavaScript from Apple Events|not allowed/i.test(detail)
+    ) {
       throw new SafariLoginError(
         "请在 Safari 的开发菜单里勾选“允许来自 Apple 事件的 JavaScript”，然后再点一次读取。"
       );
