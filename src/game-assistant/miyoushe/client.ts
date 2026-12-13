@@ -1,6 +1,7 @@
 import { build } from "@platform/shell";
 import { accountIdFromCookie, parseCookie, validateRoleCookie } from "./cookie";
 import { generateDs, pythonJson, randomDeviceId } from "./primitives";
+import { toSvg } from "../vendor/qr";
 import { attachGenshinScore, attachStarRailScore, property } from "../score";
 import type {
   AssistantGame,
@@ -277,6 +278,7 @@ export const curlHttp: HttpClient = async request => {
   const segments: string[] = [
     "curl",
     "-sS",
+    "--compressed",
     "--max-time",
     "20",
     "--connect-timeout",
@@ -301,6 +303,42 @@ export const curlHttp: HttpClient = async request => {
   return result.stdOut;
 };
 
+export type RawHttpResponse = { body: string; headers: string };
+
+/** Same curl transport, but keeps the response head so Set-Cookie survives. */
+export const curlHttpRaw = async (
+  request: HttpRequest
+): Promise<RawHttpResponse> => {
+  const segments: string[] = [
+    "curl",
+    "-sS",
+    "--compressed",
+    "--max-time",
+    "20",
+    "--connect-timeout",
+    "8",
+    "-D",
+    "-",
+    "-X",
+    request.method,
+  ];
+  for (const [key, value] of Object.entries(request.headers)) {
+    segments.push("-H", `${key}: ${value}`);
+  }
+  if (request.body !== undefined) {
+    segments.push("--data-raw", request.body);
+  }
+  segments.push(request.url);
+  const result = await Neutralino.os.execCommand(build(segments), {});
+  if (result.exitCode !== 0) {
+    throw new MiyousheError(-1, "连接米游社失败，请检查网络后重试", "network");
+  }
+  const text = result.stdOut ?? "";
+  const split = text.indexOf("\r\n\r\n");
+  if (split < 0) return { body: text, headers: "" };
+  return { body: text.slice(split + 4), headers: text.slice(0, split) };
+};
+
 export type MiyousheClient = ReturnType<typeof createMiyousheClient>;
 
 let stableDeviceId = "";
@@ -314,6 +352,119 @@ export function currentDeviceId(): string {
 }
 
 export function createMiyousheClient(http: HttpClient = curlHttp) {
+  const PASSPORT =
+    "https://passport-api.miyoushe.com/account/ma-cn-passport/web";
+
+  function passportHeaders(): Record<string, string> {
+    return {
+      "x-rpc-app_id": CN_APP_ID,
+      "x-rpc-device_id": currentDeviceId(),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Origin: "https://user.mihoyo.com",
+      Referer: "https://user.mihoyo.com/",
+      "User-Agent": USER_AGENT,
+    };
+  }
+
+  async function createQrLogin(): Promise<{ url: string; ticket: string }> {
+    const res = await curlHttpRaw({
+      method: "POST",
+      url: `${PASSPORT}/createQRLogin`,
+      headers: passportHeaders(),
+      body: "{}",
+    });
+    let json: {
+      retcode?: number;
+      message?: string;
+      data?: { url?: string; ticket?: string };
+    };
+    try {
+      json = JSON.parse(res.body);
+    } catch {
+      throw new MiyousheError(-1, "创建登录二维码失败：返回不是 JSON", "api");
+    }
+    if (json.retcode !== 0 || !json.data?.url) {
+      throw new MiyousheError(
+        json.retcode ?? -1,
+        `创建登录二维码失败：${json.message ?? "无返回"}`,
+        "api"
+      );
+    }
+    return { url: json.data.url, ticket: String(json.data.ticket ?? "") };
+  }
+
+  async function queryQrLogin(
+    ticket: string
+  ): Promise<{ status: string; cookie?: string; uid?: string }> {
+    const res = await curlHttpRaw({
+      method: "POST",
+      url: `${PASSPORT}/queryQRLoginStatus`,
+      headers: passportHeaders(),
+      body: JSON.stringify({ ticket }),
+    });
+    let json: {
+      retcode?: number;
+      message?: string;
+      data?: { status?: string; user_info?: { aid?: string } };
+    };
+    try {
+      json = JSON.parse(res.body);
+    } catch {
+      throw new MiyousheError(-1, "查询扫码状态失败：返回不是 JSON", "api");
+    }
+    if (json.retcode === -3501) return { status: "Expired" };
+    if (json.retcode === -3505) return { status: "Canceled" };
+    if (json.retcode !== 0) {
+      throw new MiyousheError(
+        json.retcode ?? -1,
+        `查询扫码状态失败：${json.message ?? "无返回"}`,
+        "api"
+      );
+    }
+    const status = json.data?.status ? String(json.data.status) : "Created";
+    if (status !== "Confirmed") return { status };
+    const cookie = cookieFromSetCookie(res.headers);
+    if (!cookie) {
+      throw new MiyousheError(-1, "扫码已确认，但响应里没有 Set-Cookie", "api");
+    }
+    return {
+      status,
+      cookie,
+      uid: json.data?.user_info?.aid ? String(json.data.user_info.aid) : "",
+    };
+  }
+
+  function cookieFromSetCookie(headers: string): string {
+    const wanted = [
+      "ltuid_v2",
+      "ltoken_v2",
+      "ltmid_v2",
+      "ltuid",
+      "ltoken",
+      "ltmid",
+      "account_id_v2",
+      "account_id",
+      "cookie_token_v2",
+      "cookie_token",
+    ];
+    const jar = new Map<string, string>();
+    for (const line of headers.split(/\r?\n/)) {
+      const match = /^set-cookie:\s*(.*)$/i.exec(line.trim());
+      if (!match) continue;
+      const first = match[1].split(";")[0];
+      const index = first.indexOf("=");
+      if (index <= 0) continue;
+      const name = first.slice(0, index).trim();
+      const value = first.slice(index + 1).trim();
+      if (!wanted.includes(name) || !value) continue;
+      jar.set(name, value);
+    }
+    return [...jar.entries()]
+      .map(([name, value]) => `${name}=${value}`)
+      .join("; ");
+  }
+
   async function send<T>(
     cookie: string,
     request: Omit<HttpRequest, "headers"> & {
@@ -964,6 +1115,9 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   }
 
   return {
+    createQrLogin,
+    queryQrLogin,
+    qrSvg: (url: string) => toSvg(url, { scale: 6, margin: 2 }),
     discoverRoles,
     getGenshinCharacters,
     getStarRailCharacters,

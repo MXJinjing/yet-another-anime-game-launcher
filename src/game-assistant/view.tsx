@@ -297,6 +297,9 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   const [authBusy, setAuthBusy] = createSignal(false);
   const [safariBusy, setSafariBusy] = createSignal(false);
   const [authError, setAuthError] = createSignal("");
+  const [qrSvg, setQrSvg] = createSignal("");
+  const [qrState, setQrState] = createSignal("");
+  let qrTimer: ReturnType<typeof setTimeout> | undefined;
   const [cookieInput, setCookieInput] = createSignal("");
   const [showCookie, setShowCookie] = createSignal(false);
   const [session, setSession] = createSignal<AuthSession>();
@@ -498,6 +501,44 @@ export function GameAssistantView(props: GameAssistantViewProps) {
       setAuthError(friendlyError(error));
     } finally {
       setSafariBusy(false);
+    }
+  }
+
+  async function handleQrLogin() {
+    setAuthError("");
+    setQrState("正在创建二维码…");
+    try {
+      const qr = await client.createQrLogin();
+      setQrSvg(client.qrSvg(qr.url));
+      setQrState("用米游社 App 扫码登录");
+      const poll = async () => {
+        try {
+          const result = await client.queryQrLogin(qr.ticket);
+          if (result.status === "Confirmed" && result.cookie) {
+            setQrState("已确认，正在读取角色…");
+            setQrSvg("");
+            await authenticate(result.cookie);
+            return;
+          }
+          if (result.status === "Expired" || result.status === "Canceled") {
+            setQrState("二维码已失效，请重新获取");
+            setQrSvg("");
+            return;
+          }
+          setQrState(
+            result.status === "Scanned"
+              ? "已扫码，请在手机上点确认"
+              : "等待扫码…"
+          );
+          qrTimer = setTimeout(poll, 2000);
+        } catch (error) {
+          setQrState(friendlyError(error));
+        }
+      };
+      qrTimer = setTimeout(poll, 1500);
+    } catch (error) {
+      setQrState("");
+      setAuthError(friendlyError(error));
     }
   }
 
@@ -854,6 +895,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   });
 
   onCleanup(() => {
+    if (qrTimer) clearTimeout(qrTimer);
     if (noticeTimer) window.clearTimeout(noticeTimer);
   });
 
@@ -1043,6 +1085,14 @@ export function GameAssistantView(props: GameAssistantViewProps) {
                 type="button"
                 class="ga-button ga-button-primary"
                 disabled={safariBusy()}
+                onClick={() => void handleQrLogin()}
+              >
+                扫码登录（推荐）
+              </button>
+              <button
+                type="button"
+                class="ga-button ga-button-ghost"
+                disabled={safariBusy()}
                 onClick={() => void handleNativeLogin()}
               >
                 {safariBusy() ? "登录窗口中…" : "打开登录窗口"}
@@ -1077,6 +1127,12 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               Cookie 并连接。Safari 只能读到非 HttpOnly 字段，可能缺少
               ltoken，仅作备用方案；也可以手动粘贴 Cookie。
             </p>
+            <Show when={qrSvg()}>
+              <div class="ga-qr">
+                <div class="ga-qr-image" innerHTML={qrSvg()} />
+                <p class="ga-qr-state">{qrState()}</p>
+              </div>
+            </Show>
             <Show when={session()}>
               <button
                 type="button"
