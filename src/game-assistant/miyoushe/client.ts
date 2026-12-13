@@ -1,6 +1,13 @@
 import { build } from "@platform/shell";
 import { accountIdFromCookie, parseCookie, validateRoleCookie } from "./cookie";
-import { generateDs, pythonJson, randomDeviceId } from "./primitives";
+import {
+  generateDs,
+  generateDs1,
+  pythonJson,
+  randomDeviceId,
+  randomHex,
+  randomUuid,
+} from "./primitives";
 import { toSvg } from "../vendor/qr";
 import { attachGenshinScore, attachStarRailScore, property } from "../score";
 import type {
@@ -28,6 +35,125 @@ const SIGN_APP_VERSION = "2.70.1";
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+// Everything below mirrors EagleClark/dsh-genshin-account (MIT): the record
+// APIs pair a session with one stable device, and a few endpoints refuse to
+// answer unless `x-rpc-device_fp` is present. Minting a fresh id per request is
+// exactly the "unknown device replaying a stolen cookie" signal that triggers
+// the geetest wall.
+const DEVICE_MODEL = "M2101K9C";
+const DEVICE_PRODUCT = "OP5913L1";
+const DEVICE_SYS = "13";
+
+function webviewUserAgent(appVersion: string) {
+  return (
+    `Mozilla/5.0 (Linux; Android ${DEVICE_SYS}; ${DEVICE_MODEL} Build/TKQ1.220829.002; wv) ` +
+    "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 " +
+    `Mobile Safari/537.36 miHoYoBBS/${appVersion}`
+  );
+}
+
+function fingerprintExtensions() {
+  return {
+    proxyStatus: 0,
+    isRoot: 0,
+    romCapacity: "512",
+    deviceName: DEVICE_MODEL,
+    productName: DEVICE_PRODUCT,
+    romRemain: "300",
+    hostname: "localhost",
+    screenSize: "1080x2400",
+    isTablet: 0,
+    aaid: "",
+    model: DEVICE_MODEL,
+    brand: "XiaoMi",
+    hardware: "qcom",
+    deviceType: DEVICE_PRODUCT,
+    devId: "REL",
+    serialNumber: "unknown",
+    sdCapacity: 512215,
+    buildTime: "1693626947000",
+    buildUser: "android-build",
+    simState: 5,
+    ramRemain: "200000",
+    appUpdateTimeDiff: 1702604034482,
+    deviceInfo: `XiaoMi/${DEVICE_PRODUCT}/${DEVICE_PRODUCT}:13/SKQ1.221119.001/T.118e6c7:user/release-keys`,
+    vaid: "",
+    buildType: "user",
+    sdkVersion: "34",
+    ui_mode: "UI_MODE_TYPE_NORMAL",
+    isMockLocation: 0,
+    cpuType: "arm64-v8a",
+    isAirMode: 0,
+    ringMode: 2,
+    chargeStatus: 1,
+    manufacturer: "XiaoMi",
+    emulatorStatus: 0,
+    appMemory: "512",
+    osVersion: DEVICE_SYS,
+    vendor: "unknown",
+    accelerometer: "1.4x7.1x6.2",
+    sdRemain: 200000,
+    buildTags: "release-keys",
+    packageName: "com.mihoyo.hyperion",
+    networkType: "WiFi",
+    oaid: "",
+    debugStatus: 1,
+    ramCapacity: "469679",
+    magnetometer: "20.0x-27.4x2.1",
+    display: `${DEVICE_PRODUCT}_13.1.0.181(CN01)`,
+    appInstallTimeDiff: 1688455751496,
+    packageVersion: "2.11.1",
+    gyroscope: "0.03x0.01x0.01",
+    batteryStatus: 100,
+    hasKeyboard: 0,
+    board: "taro",
+  };
+}
+
+let deviceFpCache = "";
+let deviceFpAt = 0;
+const DEVICE_FP_TTL = 7 * 24 * 60 * 60 * 1000;
+
+/** Mint (or reuse) the `x-rpc-device_fp` the record endpoints expect. */
+async function ensureDeviceFp(): Promise<string> {
+  if (deviceFpCache && Date.now() - deviceFpAt < DEVICE_FP_TTL) {
+    return deviceFpCache;
+  }
+  const deviceId = currentDeviceId();
+  const body = JSON.stringify({
+    device_id: deviceId.replace(/-/g, "").slice(0, 16),
+    seed_id: randomUuid(),
+    platform: "2",
+    seed_time: String(Date.now()),
+    ext_fields: JSON.stringify(fingerprintExtensions()),
+    app_name: "bbs_cn",
+    bbs_device_id: deviceId,
+    device_fp: randomHex(13),
+  });
+  try {
+    const res = await curlHttpRaw({
+      method: "POST",
+      url: "https://public-data-api.mihoyo.com/device-fp/api/getFp",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": webviewUserAgent(RECORD_APP_VERSION),
+        Origin: "https://webstatic.mihoyo.com",
+        Referer: "https://webstatic.mihoyo.com",
+      },
+      body,
+    });
+    const json = JSON.parse(res.body) as { data?: { device_fp?: string } };
+    const fp = json.data?.device_fp ?? "";
+    if (fp) {
+      deviceFpCache = fp;
+      deviceFpAt = Date.now();
+    }
+    return fp;
+  } catch {
+    return "";
+  }
+}
 
 const ACT_IDS: Record<AssistantGame, string> = {
   genshin: "e202311201442471",
@@ -515,60 +641,64 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     );
   }
 
-  function recordHeaders(
+  async function recordHeaders(
     cookie: string,
     ds: string,
-    profile: "app" | "web" = "app"
-  ): Record<string, string> {
+    base: string = RECORD_URL
+  ): Promise<Record<string, string>> {
+    const fp = await ensureDeviceFp();
     const headers: Record<string, string> = {
       Cookie: cookie,
       DS: ds,
       "x-rpc-app_version": RECORD_APP_VERSION,
       "x-rpc-client_type": "5",
-      "x-rpc-language": "zh-cn",
       "x-rpc-device_id": currentDeviceId(),
-      "User-Agent":
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-      Referer:
-        profile === "web"
-          ? "https://user.mihoyo.com/"
-          : "https://app.mihoyo.com/",
+      "x-rpc-device_model": DEVICE_MODEL,
+      "x-rpc-device_name": `Xiaomi ${DEVICE_MODEL}`,
+      "x-rpc-sys_version": DEVICE_SYS,
+      "x-rpc-channel": "xiaomi",
+      "x-rpc-language": "zh-cn",
+      "x-requested-with": "com.mihoyo.hyperion",
+      Origin: new URL(base).origin,
+      Referer: "https://webstatic.mihoyo.com",
+      "User-Agent": webviewUserAgent(RECORD_APP_VERSION),
+      Accept: "application/json",
     };
-    if (usesV2Tokens(cookie)) {
-      headers["x-rpc-app_id"] = CN_APP_ID;
-      headers["x-rpc-channel"] = CN_APP_CHANNEL;
-      headers["X-Requested-With"] = "com.mihoyo.hyperion";
-    }
+    if (fp) headers["x-rpc-device_fp"] = fp;
     return headers;
   }
 
-  function signHeaders(
+  async function signHeaders(
     cookie: string,
     ds: string,
     game: AssistantGame
-  ): Record<string, string> {
-    return {
+  ): Promise<Record<string, string>> {
+    // Mirrors seriaati/genshin.py's CN daily-reward headers: random device id
+    // per request, no device fingerprint, no app id, and `device_model` carries
+    // the miHoYo account id.
+    const headers: Record<string, string> = {
       Cookie: cookie,
       DS: ds,
       "x-rpc-app_version": SIGN_APP_VERSION,
       "x-rpc-client_type": "5",
-      "x-rpc-device_id": currentDeviceId(),
+      "x-rpc-device_id": randomDeviceId(),
+      "x-rpc-device_model": accountIdFromCookie(cookie) ?? "",
       "x-rpc-sys_version": "12",
       "x-rpc-platform": "android",
       "x-rpc-channel": "miyousheluodi",
+      "x-rpc-language": "zh-cn",
       "x-rpc-signgame": SIGN_GAME_HEADERS[game],
-      Referer: "https://act.mihoyo.com/",
+      "User-Agent": webviewUserAgent(SIGN_APP_VERSION),
+      Accept: "application/json",
     };
+    return headers;
   }
 
   async function discoverRoles(cookie: string): Promise<GameRole[]> {
     const invalid = validateRoleCookie(cookie);
     if (invalid) throw new MiyousheError(-100, invalid, "cookie");
 
-    const collect = async (
-      salt: string,
-      profile: "app" | "web"
-    ): Promise<GameRole[]> => {
+    const collect = async (salt: string): Promise<GameRole[]> => {
       const fetchPage = async (gameBiz?: string) => {
         const query = gameBiz ? { game_biz: gameBiz } : undefined;
         const envelope = await send<{ list?: RawRole[] }>(cookie, {
@@ -576,7 +706,11 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
           url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie${queryString(
             query ?? {}
           )}`,
-          headers: recordHeaders(cookie, generateDs({ salt, query }), profile),
+          headers: await recordHeaders(
+            cookie,
+            generateDs({ salt, query }),
+            TAKUMI_URL
+          ),
         });
         return assertOk(envelope, { context: "读取账号角色" })?.list ?? [];
       };
@@ -635,7 +769,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       const envelope = await send<{ list?: RawRecordCard[] }>(cookie, {
         method: "GET",
         url: `${RECORD_URL}/card/wapi/getGameRecordCard${queryString(query)}`,
-        headers: recordHeaders(
+        headers: await recordHeaders(
           cookie,
           generateDs({ salt: CN_DS_SALT, query }),
           "app"
@@ -668,7 +802,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     let firstError: unknown;
     let succeeded = false;
     try {
-      const roles = await collect(CN_DS_SALT, "app");
+      const roles = await collect(CN_DS_SALT);
       succeeded = true;
       if (roles.length > 0) return roles;
     } catch (error) {
@@ -693,7 +827,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       method: "POST",
       url: `${RECORD_URL}/genshin/api/character/list`,
       body: pythonJson({ role_id: role.uid, server: role.server }),
-      headers: recordHeaders(
+      headers: await recordHeaders(
         cookie,
         generateDs({
           salt: CN_DS_SALT,
@@ -716,7 +850,10 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       method: "POST",
       url: `${RECORD_URL}/genshin/api/character/detail`,
       body: pythonJson(body),
-      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, body })),
+      headers: await recordHeaders(
+        cookie,
+        generateDs({ salt: CN_DS_SALT, body })
+      ),
     });
     const detail = assertOk(detailEnvelope, {
       context: "读取原神角色详情",
@@ -826,7 +963,10 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       method: "POST",
       url: `${RECORD_URL}/hkrpg/api/avatar/info`,
       body: pythonJson(body),
-      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, body })),
+      headers: await recordHeaders(
+        cookie,
+        generateDs({ salt: CN_DS_SALT, body })
+      ),
     });
     const data = assertOk(envelope, { context: "读取星穹铁道角色" });
     const propertyInfo = data?.property_info ?? {};
@@ -904,7 +1044,10 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     const envelope = await send<RawGenshinNote>(cookie, {
       method: "GET",
       url: `${RECORD_URL}/genshin/api/dailyNote${queryString(query)}`,
-      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, query })),
+      headers: await recordHeaders(
+        cookie,
+        generateDs({ salt: CN_DS_SALT, query })
+      ),
     });
     const data = assertOk(envelope, { context: "读取原神实时便笺" });
     return {
@@ -929,7 +1072,10 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     const envelope = await send<RawHsrNote>(cookie, {
       method: "GET",
       url: `${RECORD_URL}/hkrpg/api/note${queryString(query)}`,
-      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, query })),
+      headers: await recordHeaders(
+        cookie,
+        generateDs({ salt: CN_DS_SALT, query })
+      ),
     });
     const data = assertOk(envelope, { context: "读取星穹铁道实时便笺" });
     return {
@@ -968,11 +1114,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       url: `${TAKUMI_URL}/event/luna/${LUNA_PATHS[game]}/info${queryString(
         query
       )}`,
-      headers: signHeaders(
-        cookie,
-        generateDs({ salt: CN_SIGN_DS_SALT, query: dsQuery }),
-        game
-      ),
+      headers: await signHeaders(cookie, generateDs1(CN_SIGN_DS_SALT), game),
     });
     const data = assertOk(envelope, { context: "读取签到状态" });
     return {
@@ -997,11 +1139,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       url: `${TAKUMI_URL}/event/luna/${LUNA_PATHS[game]}/sign${queryString(
         query
       )}`,
-      headers: signHeaders(
-        cookie,
-        generateDs({ salt: CN_SIGN_DS_SALT, query: dsQuery }),
-        game
-      ),
+      headers: await signHeaders(cookie, generateDs1(CN_SIGN_DS_SALT), game),
     });
     assertOk(envelope, { allow: [-5003], context: "签到" });
     if (envelope.retcode === -5003) {
@@ -1068,7 +1206,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     };
     const ds = generateDs({ salt: CN_DS_SALT, query });
     const headers = {
-      ...recordHeaders(cookie, ds),
+      ...(await recordHeaders(cookie, ds)),
       "x-rpc-app_id": "bll8iq97cem8",
       "X-Requested-With": "com.mihoyo.hyperion",
     };

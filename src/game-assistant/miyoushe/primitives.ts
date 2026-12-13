@@ -187,3 +187,19 @@ export function randomUuid(): string {
     ).join("");
   return `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`;
 }
+
+/** DS1: the CN daily-reward (`act`) endpoints sign without body/query. */
+export function generateDs1(salt: string, now = Date.now()): string {
+  const timestamp = Math.floor(now / 1000);
+  let nonce = "";
+  for (let index = 0; index < 6; index += 1) {
+    nonce += String.fromCharCode(
+      65 +
+        Math.floor(
+          Math.random() * 52 > 25 ? Math.random() * 26 : Math.random() * 26
+        )
+    );
+  }
+  const digest = md5Hex(`salt=${salt}&t=${timestamp}&r=${nonce}`);
+  return `${timestamp},${nonce},${digest}`;
+}
