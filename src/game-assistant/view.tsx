@@ -13,6 +13,7 @@ import { open } from "@platform/neutralino";
 import { friendlyError, createMiyousheClient } from "./miyoushe/client";
 import { normalizeCookie, validateCookie } from "./miyoushe/cookie";
 import { openSafariLogin, readSafariCookie } from "./browser-login";
+import { openNativeCookieLogin } from "./native-login";
 import {
   clearStoredCookie,
   loadAssistantSettings,
@@ -466,6 +467,20 @@ export function GameAssistantView(props: GameAssistantViewProps) {
 
   async function handleLogin() {
     await authenticate(cookieInput());
+  }
+
+  async function handleNativeLogin() {
+    setSafariBusy(true);
+    setAuthError("");
+    try {
+      const cookie = await openNativeCookieLogin();
+      setCookieInput(cookie);
+      await authenticate(cookie);
+    } catch (error) {
+      setAuthError(friendlyError(error));
+    } finally {
+      setSafariBusy(false);
+    }
   }
 
   async function handleOpenSafariLogin() {
@@ -1003,6 +1018,14 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             <div class="ga-auth-actions">
               <button
                 type="button"
+                class="ga-button ga-button-primary"
+                disabled={safariBusy()}
+                onClick={() => void handleNativeLogin()}
+              >
+                {safariBusy() ? "登录窗口中…" : "打开登录窗口"}
+              </button>
+              <button
+                type="button"
                 class="ga-button ga-button-ghost"
                 disabled={safariBusy()}
                 onClick={() => void handleOpenSafariLogin()}
@@ -1011,15 +1034,15 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               </button>
               <button
                 type="button"
-                class="ga-button"
+                class="ga-button ga-button-ghost"
                 disabled={safariBusy()}
                 onClick={() => void handleReadSafariCookie()}
               >
-                {safariBusy() ? "读取中…" : "读取 Cookie 并连接"}
+                读取 Safari Cookie
               </button>
               <button
                 type="button"
-                class="ga-button ga-button-primary"
+                class="ga-button"
                 disabled={authBusy() || !cookieInput().trim()}
                 onClick={() => void handleLogin()}
               >
@@ -1027,8 +1050,9 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               </button>
             </div>
             <p class="ga-field-hint">
-              点“打开 Safari 登录”，登录米游社后回来点“读取 Cookie
-              并连接”。也可以手动粘贴 Cookie，Cookie 会长期保留。
+              推荐点“打开登录窗口”，在窗口里登录米游社，登录完成后会自动读取完整
+              Cookie 并连接。Safari 只能读到非 HttpOnly 字段，可能缺少
+              ltoken，仅作备用方案；也可以手动粘贴 Cookie。
             </p>
             <Show when={session()}>
               <button

@@ -1,0 +1,34 @@
+name: Build Cookie Login
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "native/miyoushe-login.swift"
+      - "scripts/stage-cookie-login.sh"
+      - ".github/workflows/cookie-login-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build arm64 helper
+        run: bash scripts/stage-cookie-login.sh "$PWD" arm64
+
+      - name: Build x64 helper
+        run: bash scripts/stage-cookie-login.sh "$PWD" x64
+
+      - name: Upload helpers
+        uses: actions/upload-artifact@v4
+        with:
+          name: yaaglm-cookie-login
+          path: |
+            sidecar/arm64/yaaglm-cookie-login
+            sidecar/x64/yaaglm-cookie-login
