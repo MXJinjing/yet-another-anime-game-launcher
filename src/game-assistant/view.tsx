@@ -12,6 +12,7 @@ import type { HoyoConnectGamePost } from "../clients/mhy/launcher-info";
 import { open } from "@platform/neutralino";
 import { friendlyError, createMiyousheClient } from "./miyoushe/client";
 import { normalizeCookie, validateCookie } from "./miyoushe/cookie";
+import { openSafariLogin, readSafariCookie } from "./browser-login";
 import {
   clearStoredCookie,
   loadAssistantSettings,
@@ -288,6 +289,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   const [phase, setPhase] = createSignal<"loading" | "ready">("loading");
   const [authOpen, setAuthOpen] = createSignal(false);
   const [authBusy, setAuthBusy] = createSignal(false);
+  const [safariBusy, setSafariBusy] = createSignal(false);
   const [authError, setAuthError] = createSignal("");
   const [cookieInput, setCookieInput] = createSignal("");
   const [showCookie, setShowCookie] = createSignal(false);
@@ -426,8 +428,11 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     try {
       const discovered = await client.discoverRoles(cookie);
       if (discovered.length === 0) {
+        const account = client.accountId(cookie);
         throw new Error(
-          "Cookie 有效，但没有找到原神或星穹铁道角色。请先在米游社绑定游戏角色。"
+          account
+            ? `Cookie 已识别账号 ${account}，但该账号没有返回国服原神或星穹铁道角色。请确认这个米游社账号已经绑定游戏角色。`
+            : "Cookie 有效，但没有找到国服原神或星穹铁道角色。请确认登录的是米游社国服账号，并已经绑定游戏角色。"
         );
       }
       const secure = await saveStoredCookie(cookie);
@@ -461,6 +466,36 @@ export function GameAssistantView(props: GameAssistantViewProps) {
 
   async function handleLogin() {
     await authenticate(cookieInput());
+  }
+
+  async function handleOpenSafariLogin() {
+    setSafariBusy(true);
+    setAuthError("");
+    try {
+      await openSafariLogin();
+      notify(
+        "ok",
+        "已打开 Safari，请登录米游社，然后回来点“读取 Cookie 并连接”"
+      );
+    } catch (error) {
+      setAuthError(friendlyError(error));
+    } finally {
+      setSafariBusy(false);
+    }
+  }
+
+  async function handleReadSafariCookie() {
+    setSafariBusy(true);
+    setAuthError("");
+    try {
+      const cookie = await readSafariCookie();
+      setCookieInput(cookie);
+      await authenticate(cookie);
+    } catch (error) {
+      setAuthError(friendlyError(error));
+    } finally {
+      setSafariBusy(false);
+    }
   }
 
   async function handleLogout() {
@@ -969,9 +1004,18 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               <button
                 type="button"
                 class="ga-button ga-button-ghost"
-                onClick={() => void open("https://www.miyoushe.com/")}
+                disabled={safariBusy()}
+                onClick={() => void handleOpenSafariLogin()}
               >
-                打开米游社
+                打开 Safari 登录
+              </button>
+              <button
+                type="button"
+                class="ga-button"
+                disabled={safariBusy()}
+                onClick={() => void handleReadSafariCookie()}
+              >
+                {safariBusy() ? "读取中…" : "读取 Cookie 并连接"}
               </button>
               <button
                 type="button"
@@ -983,8 +1027,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               </button>
             </div>
             <p class="ga-field-hint">
-              在已登录的米游社网页复制 Cookie 即可。Cookie
-              会长期保留，失效时重新粘贴。
+              点“打开 Safari 登录”，登录米游社后回来点“读取 Cookie
+              并连接”。也可以手动粘贴 Cookie，Cookie 会长期保留。
             </p>
             <Show when={session()}>
               <button

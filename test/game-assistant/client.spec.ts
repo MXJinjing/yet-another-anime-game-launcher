@@ -63,8 +63,39 @@ describe("Miyoushe client", () => {
     });
     expect(roles[1].game).toBe("starrail");
     expect(requests[0].method).toBe("GET");
+    expect(requests[0].url).toContain("game_biz=hk4e_cn");
+    expect(requests[1].url).toContain("game_biz=hkrpg_cn");
     expect(requests[0].headers.Cookie).toBe(cookie);
     expect(requests[0].headers.DS).toMatch(/^\d+,\d+,[0-9a-f]{32}$/);
+  });
+
+  it("discovers a starrail-only account through the game_biz filter", async () => {
+    const { client } = mockClient(request => ({
+      retcode: 0,
+      message: "OK",
+      data: {
+        list: request.url.includes("game_biz=hkrpg_cn")
+          ? [
+              {
+                game_biz: "hkrpg_cn",
+                game_role_id: "200000002",
+                region: "prod_gf_cn",
+                nickname: "开拓者",
+                level: 70,
+              },
+            ]
+          : [],
+      },
+    }));
+
+    const roles = await client.discoverRoles(cookie);
+    expect(roles).toEqual([
+      expect.objectContaining({
+        game: "starrail",
+        uid: "200000002",
+        server: "prod_gf_cn",
+      }),
+    ]);
   });
 
   it("fetches and normalizes a Genshin character detail", async () => {

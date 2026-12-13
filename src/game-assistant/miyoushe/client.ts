@@ -363,22 +363,36 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     const invalid = validateCookie(cookie);
     if (invalid) throw new MiyousheError(-100, invalid, "cookie");
 
-    const envelope = await send<{ list?: RawRole[] }>(cookie, {
-      method: "GET",
-      url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie`,
-      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT })),
-    });
-    const data = assertOk(envelope, { context: "读取账号角色" });
-    return (data?.list ?? [])
-      .map((raw): GameRole | undefined => {
+    const fetchPage = async (gameBiz?: string) => {
+      const query = gameBiz ? { game_biz: gameBiz } : undefined;
+      const envelope = await send<{ list?: RawRole[] }>(cookie, {
+        method: "GET",
+        url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie${queryString(
+          query ?? {}
+        )}`,
+        headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, query })),
+      });
+      return assertOk(envelope, { context: "读取账号角色" })?.list ?? [];
+    };
+
+    // The binding endpoint filters by `game_biz`. Calling it without that
+    // parameter can return an empty list for accounts that only play one of
+    // the two games, so query the two CN game businesses explicitly.
+    const roles: GameRole[] = [];
+    const seen = new Set<string>();
+    const addRoles = (items: RawRole[]) => {
+      for (const raw of items) {
         const game: AssistantGame | undefined =
           raw.game_biz === "hk4e_cn"
             ? "genshin"
             : raw.game_biz === "hkrpg_cn"
             ? "starrail"
             : undefined;
-        if (!game || !raw.game_role_id) return undefined;
-        return {
+        if (!game || !raw.game_role_id) continue;
+        const key = `${raw.game_biz}:${raw.game_role_id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        roles.push({
           game,
           gameBiz: raw.game_biz ?? "",
           uid: String(raw.game_role_id),
@@ -387,9 +401,21 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
           level: asNumber(raw.level),
           regionName: raw.region_name,
           region: raw.region,
-        };
-      })
-      .filter((role): role is GameRole => Boolean(role));
+        });
+      }
+    };
+
+    for (const gameBiz of ["hk4e_cn", "hkrpg_cn"]) {
+      addRoles(await fetchPage(gameBiz));
+    }
+
+    // Some accounts return their bindings only from the unfiltered endpoint.
+    // Keep that as a fallback instead of reporting "no roles" too early.
+    if (roles.length === 0) {
+      addRoles(await fetchPage());
+    }
+
+    return roles;
   }
 
   async function getGenshinCharacters(
