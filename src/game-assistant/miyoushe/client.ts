@@ -17,6 +17,10 @@ import type {
 const TAKUMI_URL = "https://api-takumi.mihoyo.com";
 const RECORD_URL = "https://api-takumi-record.mihoyo.com/game_record/app";
 const CN_DS_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
+// Passport web sessions sign with the web salt; the binding endpoint accepts
+// both profiles, so role discovery retries with this one when the app profile
+// is rejected.
+const CN_DS_SALT_WEB = "6s25p5ox5y14umn1p61aqyyvbvvl3lrt";
 const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
 // The CN app identifiers the record APIs expect when the Cookie comes from
 // the web passport (v2 tokens) instead of the v1 ltoken/stoken pair.
@@ -343,14 +347,21 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     );
   }
 
-  function recordHeaders(cookie: string, ds: string): Record<string, string> {
+  function recordHeaders(
+    cookie: string,
+    ds: string,
+    profile: "app" | "web" = "app"
+  ): Record<string, string> {
     const headers: Record<string, string> = {
       Cookie: cookie,
       DS: ds,
       "x-rpc-app_version": RECORD_APP_VERSION,
       "x-rpc-client_type": "5",
       "x-rpc-language": "zh-cn",
-      Referer: "https://app.mihoyo.com/",
+      Referer:
+        profile === "web"
+          ? "https://user.mihoyo.com/"
+          : "https://app.mihoyo.com/",
     };
     if (usesV2Tokens(cookie)) {
       headers["x-rpc-app_id"] = CN_APP_ID;
@@ -383,59 +394,82 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     const invalid = validateRoleCookie(cookie);
     if (invalid) throw new MiyousheError(-100, invalid, "cookie");
 
-    const fetchPage = async (gameBiz?: string) => {
-      const query = gameBiz ? { game_biz: gameBiz } : undefined;
-      const envelope = await send<{ list?: RawRole[] }>(cookie, {
-        method: "GET",
-        url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie${queryString(
-          query ?? {}
-        )}`,
-        headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, query })),
-      });
-      return assertOk(envelope, { context: "读取账号角色" })?.list ?? [];
-    };
-
-    // The binding endpoint filters by `game_biz`. Calling it without that
-    // parameter can return an empty list for accounts that only play one of
-    // the two games, so query the two CN game businesses explicitly.
-    const roles: GameRole[] = [];
-    const seen = new Set<string>();
-    const addRoles = (items: RawRole[]) => {
-      for (const raw of items) {
-        const game: AssistantGame | undefined =
-          raw.game_biz === "hk4e_cn"
-            ? "genshin"
-            : raw.game_biz === "hkrpg_cn"
-            ? "starrail"
-            : undefined;
-        if (!game || !raw.game_role_id) continue;
-        const key = `${raw.game_biz}:${raw.game_role_id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        roles.push({
-          game,
-          gameBiz: raw.game_biz ?? "",
-          uid: String(raw.game_role_id),
-          server: raw.region ?? "",
-          nickname: raw.nickname ?? "未命名",
-          level: asNumber(raw.level),
-          regionName: raw.region_name,
-          region: raw.region,
+    const collect = async (
+      salt: string,
+      profile: "app" | "web"
+    ): Promise<GameRole[]> => {
+      const fetchPage = async (gameBiz?: string) => {
+        const query = gameBiz ? { game_biz: gameBiz } : undefined;
+        const envelope = await send<{ list?: RawRole[] }>(cookie, {
+          method: "GET",
+          url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie${queryString(
+            query ?? {}
+          )}`,
+          headers: recordHeaders(cookie, generateDs({ salt, query }), profile),
         });
+        return assertOk(envelope, { context: "读取账号角色" })?.list ?? [];
+      };
+
+      // The binding endpoint filters by `game_biz`. Calling it without that
+      // parameter can return an empty list for accounts that only play one of
+      // the two games, so query the two CN game businesses explicitly.
+      const roles: GameRole[] = [];
+      const seen = new Set<string>();
+      const addRoles = (items: RawRole[]) => {
+        for (const raw of items) {
+          const game: AssistantGame | undefined =
+            raw.game_biz === "hk4e_cn"
+              ? "genshin"
+              : raw.game_biz === "hkrpg_cn"
+              ? "starrail"
+              : undefined;
+          if (!game || !raw.game_role_id) continue;
+          const key = `${raw.game_biz}:${raw.game_role_id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          roles.push({
+            game,
+            gameBiz: raw.game_biz ?? "",
+            uid: String(raw.game_role_id),
+            server: raw.region ?? "",
+            nickname: raw.nickname ?? "未命名",
+            level: asNumber(raw.level),
+            regionName: raw.region_name,
+            region: raw.region,
+          });
+        }
+      };
+
+      for (const gameBiz of ["hk4e_cn", "hkrpg_cn"]) {
+        addRoles(await fetchPage(gameBiz));
       }
+
+      // Some accounts return their bindings only from the unfiltered endpoint.
+      // Keep that as a fallback instead of reporting "no roles" too early.
+      if (roles.length === 0) {
+        addRoles(await fetchPage());
+      }
+      return roles;
     };
 
-    for (const gameBiz of ["hk4e_cn", "hkrpg_cn"]) {
-      addRoles(await fetchPage(gameBiz));
+    let firstError: unknown;
+    let succeeded = false;
+    for (const profile of [
+      { salt: CN_DS_SALT, kind: "app" as const },
+      { salt: CN_DS_SALT_WEB, kind: "web" as const },
+    ]) {
+      try {
+        const roles = await collect(profile.salt, profile.kind);
+        succeeded = true;
+        if (roles.length > 0) return roles;
+      } catch (error) {
+        firstError ??= error;
+      }
     }
-
-    // Some accounts return their bindings only from the unfiltered endpoint.
-    // Keep that as a fallback instead of reporting "no roles" too early.
-    if (roles.length === 0) {
-      addRoles(await fetchPage());
-    }
-
-    return roles;
+    // Nothing found with either signature profile: surface the first error, or
+    // an empty list so the UI can explain the account has no CN bindings.
+    if (!succeeded && firstError) throw firstError;
+    return [];
   }
   async function getGenshinCharacters(
     cookie: string,
