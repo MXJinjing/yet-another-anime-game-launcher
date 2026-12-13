@@ -13,7 +13,7 @@ private struct CookieRecord {
     let httpOnly: Bool
 }
 
-private final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
+final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     WKNavigationDelegate, NSWindowDelegate
 {
     private var window: NSWindow!
