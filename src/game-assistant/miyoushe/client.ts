@@ -783,6 +783,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     const headers = {
       ...recordHeaders(cookie, ds),
       "x-rpc-device_id": randomDeviceId(),
+      "x-rpc-app_id": "bll8iq97cem8",
+      "X-Requested-With": "com.mihoyo.hyperion",
     };
     const envelope = await send<{
       list?: { name?: string; token?: string }[];

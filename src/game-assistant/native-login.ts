@@ -29,9 +29,12 @@ export async function openNativeCookieLogin(): Promise<string> {
   );
   const result = await Neutralino.os.execCommand(build([binary]), {});
   const output = (result.stdOut ?? "").trim();
+  const stderr = (result.stdErr ?? "").trim();
   if (!output) {
     throw new NativeLoginError(
-      "登录窗口没有返回 Cookie，请重新打开登录窗口后再试。"
+      stderr
+        ? `登录窗口启动失败：${stderr.slice(-300)}`
+        : "登录窗口没有返回 Cookie，请重新打开登录窗口后再试。"
     );
   }
 
