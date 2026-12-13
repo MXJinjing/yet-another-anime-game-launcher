@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 import WebKit
 
 private let loginURL = "https://user.mihoyo.com/#/login/captcha"
@@ -23,9 +24,21 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     private var loaded = false
     private var capturedCookies: [String: String] = [:]
     private let logPath = "/tmp/yaaglm-cookie-login.log"
+    private var collectingRoles = false
+    private var rolePollCount = 0
+    private var rolesJSON: String?
+    private var pageFetchSent = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(self, name: "yaaglm")
+        configuration.userContentController.addUserScript(
+            WKUserScript(
+                source: LoginController.roleHookScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            )
+        )
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         webView = WKWebView(frame: .zero, configuration: configuration)
@@ -161,7 +174,97 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         guard !finished else { return }
         finished = true
         log("finish clicked")
+        startRoleCollection()
+    }
+
+    /// After the passport login we open the official game-record page. That
+    /// page authenticates with the same cookies and asks the very same
+    /// `getUserGameRolesByCookie` endpoint the browser uses, so we hook its
+    /// response instead of guessing header combinations ourselves.
+    private func startRoleCollection() {
+        collectingRoles = true
+        rolePollCount = 0
+        pageFetchSent = false
+        let url = "https://webstatic.mihoyo.com/app/community-game-records/index.html"
+        log("load record page " + url)
+        webView.load(URLRequest(url: URL(string: url)!))
+    }
+
+    private func pollRoles() {
+        guard collectingRoles else { return }
+        webView.evaluateJavaScript("window.__YAAGLM_ROLES || null") {
+            [weak self] result, _ in
+            guard let self, self.collectingRoles else { return }
+            if let text = result as? String, !text.isEmpty {
+                self.log("roles captured from page")
+                self.finishRoleCollection(text)
+                return
+            }
+            self.rolePollCount += 1
+            if self.rolePollCount >= 12, !self.pageFetchSent {
+                self.pageFetchSent = true
+                self.requestRolesByFetch()
+                return
+            }
+            if self.rolePollCount >= 30 {
+                self.finishRoleCollection(nil)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.pollRoles()
+            }
+        }
+    }
+
+    private func requestRolesByFetch() {
+        let ds = LoginController.dsHeader()
+        let script = """
+        (async () => {
+          try {
+            const res = await fetch('https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie', {
+              credentials: 'include',
+              headers: {
+                'ds': '\(ds)',
+                'x-rpc-app_version': '2.11.1',
+                'x-rpc-client_type': '5'
+              }
+            });
+            const text = await res.text();
+            webkit.messageHandlers.yaaglm.postMessage(text);
+          } catch (error) {
+            webkit.messageHandlers.yaaglm.postMessage(JSON.stringify({ error: String(error) }));
+          }
+        })();
+        """
+        log("request roles by fetch")
+        webView.evaluateJavaScript(script) { [weak self] _, error in
+            if let error = error {
+                self?.log("fetch script error " + error.localizedDescription)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.collectingRoles else { return }
+            self.finishRoleCollection(self.rolesJSON)
+        }
+    }
+
+    private func finishRoleCollection(_ json: String?) {
+        guard collectingRoles else { return }
+        collectingRoles = false
+        rolesJSON = json
+        log("roles result \(json?.count ?? 0) bytes")
         readCookies(attempt: 0)
+    }
+
+    private static func dsHeader() -> String {
+        let salt = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
+        let timestamp = Int(Date().timeIntervalSince1970)
+        let nonce = Int.random(in: 100001...200000)
+        let raw = "salt=\(salt)&t=\(timestamp)&r=\(nonce)&b=&q="
+        let digest = Insecure.MD5.hash(data: Data(raw.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return "\(timestamp),\(nonce),\(digest)"
     }
 
     private func readCookies(attempt: Int) {
@@ -233,13 +336,20 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
             return
         }
 
-        emit([
+        var payload: [String: Any] = [
             "cookies": names.map { name in
                 ["name": name, "value": values[name] ?? ""] as [String: Any]
             },
             "cookieNames": names,
             "logPath": logPath,
-        ])
+        ]
+        if let rolesJSON = rolesJSON,
+           let data = rolesJSON.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data)
+        {
+            payload["rolesPayload"] = object
+        }
+        emit(payload)
         DispatchQueue.main.async { NSApp.terminate(nil) }
     }
 
@@ -305,7 +415,12 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        log("didFinish \(webView.url?.absoluteString ?? "")")
+        log("didFinish " + (webView.url?.absoluteString ?? ""))
+        if collectingRoles, !pageFetchSent {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.pollRoles()
+            }
+        }
     }
 
     func webView(
@@ -325,6 +440,10 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     }
 
     func windowWillClose(_ notification: Notification) {
+        if collectingRoles {
+            finishRoleCollection(rolesJSON)
+            return
+        }
         guard !finished else { return }
         finished = true
         emit(["error": "cancelled", "message": "登录窗口已关闭"])
@@ -358,6 +477,65 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         webView.removeFromSuperview()
         popupWebView = nil
     }
+}
+
+extension LoginController: WKScriptMessageHandler {
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        if let text = message.body as? String {
+            log("page roles message " + String(text.prefix(120)))
+            if rolesJSON == nil, text.contains("game_role_id") {
+                rolesJSON = text
+            }
+        }
+        if collectingRoles, rolesJSON == nil, pageFetchSent {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, self.collectingRoles else { return }
+                self.finishRoleCollection(self.rolesJSON)
+            }
+        }
+    }
+}
+
+extension LoginController {
+    static let roleHookScript = """
+    (function () {
+      if (window.__YAAGLM_HOOKED) { return; }
+      window.__YAAGLM_HOOKED = true;
+      window.__YAAGLM_ROLES = null;
+      function keep(url, text) {
+        if (!url || url.indexOf('GameRoles') === -1) { return; }
+        try {
+          var json = JSON.parse(text);
+          if (json && json.data && json.data.list) {
+            window.__YAAGLM_ROLES = JSON.stringify(json.data.list);
+          }
+        } catch (error) {}
+      }
+      var originalFetch = window.fetch;
+      if (originalFetch) {
+        window.fetch = function () {
+          return originalFetch.apply(this, arguments).then(function (response) {
+            try {
+              response.clone().text().then(function (text) {
+                keep(response.url, text);
+              });
+            } catch (error) {}
+            return response;
+          });
+        };
+      }
+      var originalOpen = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.addEventListener('load', function () {
+          try { keep(url, this.responseText); } catch (error) {}
+        });
+        return originalOpen.apply(this, arguments);
+      };
+    })();
+    """
 }
 
 let app = NSApplication.shared

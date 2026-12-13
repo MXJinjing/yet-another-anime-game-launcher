@@ -1680,19 +1680,3 @@
     display: none;
   }
 }
-
-.ga-manual-uids {
-  display: grid;
-  gap: 6px;
-  margin: 12px 0 4px;
-}
-
-.ga-uid-input {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--ga-border, rgba(255, 255, 255, 0.16));
-  background: var(--ga-input-bg, rgba(255, 255, 255, 0.06));
-  color: inherit;
-  font-size: 13px;
-}

@@ -406,38 +406,6 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     return next;
   }
 
-  function manualRoles(): GameRole[] {
-    const current = settings();
-    const genshinUid = current.manualGenshinUid.trim();
-    const starrailUid = current.manualStarrailUid.trim();
-    const roles: GameRole[] = [];
-    if (/^\d{6,12}$/.test(genshinUid)) {
-      roles.push({
-        game: "genshin",
-        gameBiz: "hk4e_cn",
-        uid: genshinUid,
-        server: "cn_gf01",
-        nickname: `原神 ${genshinUid}`,
-        level: 0,
-        region: "cn_gf01",
-        regionName: "天空岛",
-      });
-    }
-    if (/^\d{6,12}$/.test(starrailUid)) {
-      roles.push({
-        game: "starrail",
-        gameBiz: "hkrpg_cn",
-        uid: starrailUid,
-        server: "prod_gf_cn",
-        nickname: `星铁 ${starrailUid}`,
-        level: 0,
-        region: "prod_gf_cn",
-        regionName: "星穹列车",
-      });
-    }
-    return roles;
-  }
-
   function resetDataStates() {
     setGenshinCharacters({});
     setStarRailCharacters({});
@@ -448,7 +416,11 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     setSelectedStarRailId(0);
   }
 
-  async function authenticate(rawCookie: string, silent = false) {
+  async function authenticate(
+    rawCookie: string,
+    silent = false,
+    providedRoles: GameRole[] = []
+  ) {
     const normalized = normalizeCookie(rawCookie);
     if (!normalized) {
       setAuthError("请先粘贴 Cookie");
@@ -464,22 +436,21 @@ export function GameAssistantView(props: GameAssistantViewProps) {
         setAuthError(invalid);
         return;
       }
-      const discovered = await client.discoverRoles(cookie);
-      const manual = manualRoles();
-      const roles = discovered.length > 0 ? discovered : manual;
+      const discovered =
+        providedRoles.length > 0
+          ? providedRoles
+          : await client.discoverRoles(cookie);
+      const roles = discovered;
       if (roles.length === 0) {
         const account = client.accountId(cookie);
         throw new Error(
           account
-            ? `Cookie 已识别账号 ${account}，但该账号没有返回国服原神或星穹铁道角色。可以在下面填写游戏 UID 后再次验证。`
-            : "Cookie 有效，但没有找到国服原神或星穹铁道角色。可以在下面填写游戏 UID 后再次验证。"
+            ? `Cookie 已识别账号 ${account}，但该账号没有返回国服原神或星穹铁道角色。请确认这个米游社账号已经绑定游戏角色，且角色资料可见。`
+            : "Cookie 有效，但没有找到国服原神或星穹铁道角色。请确认登录的是米游社国服账号，并已经绑定游戏角色。"
         );
       }
       const secure = await saveStoredCookie(cookie);
       const nextSettings = saveAuthSettings(roles, !silent);
-      if (discovered.length === 0) {
-        notify("ok", "已按手动 UID 连接，游戏数据会按这个 UID 读取");
-      }
       setSession({
         cookie,
         accountId: client.accountId(cookie),
@@ -515,9 +486,9 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     setSafariBusy(true);
     setAuthError("");
     try {
-      const cookie = await openNativeCookieLogin();
-      setCookieInput(cookie);
-      await authenticate(cookie);
+      const login = await openNativeCookieLogin();
+      setCookieInput(login.cookie);
+      await authenticate(login.cookie, false, login.roles);
     } catch (error) {
       setAuthError(friendlyError(error));
     } finally {
@@ -1053,36 +1024,6 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               >
                 {showCookie() ? "隐藏" : "显示"}
               </button>
-            </div>
-            <div class="ga-manual-uids">
-              <label class="ga-field-label" for="ga-uid-genshin">
-                原神 UID（自动识别失败时填写）
-              </label>
-              <input
-                id="ga-uid-genshin"
-                class="ga-uid-input"
-                value={settings().manualGenshinUid}
-                inputmode="numeric"
-                placeholder="例如 100000000"
-                onInput={event =>
-                  patchSettings({ manualGenshinUid: event.currentTarget.value })
-                }
-              />
-              <label class="ga-field-label" for="ga-uid-starrail">
-                星穹铁道 UID（可选）
-              </label>
-              <input
-                id="ga-uid-starrail"
-                class="ga-uid-input"
-                value={settings().manualStarrailUid}
-                inputmode="numeric"
-                placeholder="例如 100000000"
-                onInput={event =>
-                  patchSettings({
-                    manualStarrailUid: event.currentTarget.value,
-                  })
-                }
-              />
             </div>
             <Show when={authError()}>
               <p class="ga-form-error">{authError()}</p>

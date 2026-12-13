@@ -1,9 +1,19 @@
 import { build } from "@platform/shell";
 import { resolveSidecarPath } from "../platform/neutralino/sidecar";
+import type { AssistantGame, GameRole } from "./types";
 
 type NativeCookie = {
   name?: unknown;
   value?: unknown;
+};
+
+type NativeBindingRole = {
+  game_biz?: unknown;
+  game_role_id?: unknown;
+  nickname?: unknown;
+  level?: unknown;
+  region?: unknown;
+  region_name?: unknown;
 };
 
 type NativePayload = {
@@ -12,7 +22,48 @@ type NativePayload = {
   error?: string;
   message?: string;
   logPath?: string;
+  rolesPayload?:
+    | NativeBindingRole[]
+    | { list?: NativeBindingRole[]; retcode?: number };
 };
+
+export type NativeLoginResult = {
+  cookie: string;
+  roles: GameRole[];
+};
+
+const GAME_BIZ: Record<string, AssistantGame> = {
+  hk4e_cn: "genshin",
+  hkrpg_cn: "starrail",
+};
+
+function mapRoles(payload: NativePayload["rolesPayload"]): GameRole[] {
+  const list = Array.isArray(payload) ? payload : payload?.list ?? [];
+  return list.flatMap(raw => {
+    const biz = typeof raw.game_biz === "string" ? raw.game_biz : "";
+    const game = GAME_BIZ[biz];
+    const uid =
+      typeof raw.game_role_id === "number"
+        ? String(raw.game_role_id)
+        : typeof raw.game_role_id === "string"
+        ? raw.game_role_id
+        : "";
+    if (!game || !uid) return [];
+    return [
+      {
+        game,
+        gameBiz: biz,
+        uid,
+        server: typeof raw.region === "string" ? raw.region : "",
+        nickname: typeof raw.nickname === "string" ? raw.nickname : "未命名",
+        level: typeof raw.level === "number" ? raw.level : 0,
+        regionName:
+          typeof raw.region_name === "string" ? raw.region_name : undefined,
+        region: typeof raw.region === "string" ? raw.region : undefined,
+      },
+    ];
+  });
+}
 
 export class NativeLoginError extends Error {
   constructor(message: string) {
@@ -32,7 +83,7 @@ const IGNORED_COOKIES = new Set([
  * Opens the WKWebView login helper. Unlike Safari's `document.cookie`, the
  * helper can read HttpOnly cookies from its own website data store.
  */
-export async function openNativeCookieLogin(): Promise<string> {
+export async function openNativeCookieLogin(): Promise<NativeLoginResult> {
   const binary = await resolveSidecarPath(
     "YaaglmCookieLogin.app/Contents/MacOS/yaaglm-cookie-login"
   );
@@ -77,5 +128,5 @@ export async function openNativeCookieLogin(): Promise<string> {
           : "登录窗口没有读取到米游社 Cookie。")
     );
   }
-  return cookies.join("; ");
+  return { cookie: cookies.join("; "), roles: mapRoles(payload.rolesPayload) };
 }
