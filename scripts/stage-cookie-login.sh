@@ -7,10 +7,13 @@ case "${2:-$(uname -m)}" in
   x64|x86_64) arch=x64; target=x86_64-apple-macos10.15.4 ;;
   *) echo "Unsupported cookie login architecture" >&2; exit 1 ;;
 esac
-destination="$1/sidecar/$arch/yaaglm-cookie-login"
-mkdir -p "$(dirname "$destination")"
+app="$1/sidecar/$arch/YaaglmCookieLogin.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$root/native/YaaglmCookieLogin-Info.plist" "$app/Contents/Info.plist"
+printf 'APPL????' > "$app/Contents/PkgInfo"
 swiftc -O -target "$target" \
   "$root/native/miyoushe-login.swift" \
   -framework Cocoa -framework WebKit \
-  -o "$destination"
-chmod 755 "$destination"
+  -o "$app/Contents/MacOS/yaaglm-cookie-login"
+chmod 755 "$app/Contents/MacOS/yaaglm-cookie-login"
+codesign --force --deep --sign - "$app"

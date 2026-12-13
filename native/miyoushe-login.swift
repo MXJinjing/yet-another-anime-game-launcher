@@ -21,6 +21,8 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     private weak var popupWebView: WKWebView?
     private var finished = false
     private var loaded = false
+    private var capturedCookies: [String: String] = [:]
+    private let logPath = "/tmp/yaaglm-cookie-login.log"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let configuration = WKWebViewConfiguration()
@@ -30,8 +32,10 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.customUserAgent =
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
-            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) " +
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 " +
+            "Mobile/15E148 Safari/604.1"
+        log("launched")
 
         let root = NSView()
         let bar = NSStackView()
@@ -115,67 +119,108 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     private func loadLoginPage() {
         guard !loaded else { return }
         loaded = true
-        webView.load(URLRequest(url: URL(string: loginURL)!))
+        var request = URLRequest(
+            url: URL(string: loginURL)!,
+            cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
+            timeoutInterval: 20
+        )
+        request.setValue(
+            "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
+            forHTTPHeaderField: "Accept"
+        )
+        request.setValue(
+            "zh-CN,zh;q=0.9,en;q=0.8",
+            forHTTPHeaderField: "Accept-Language"
+        )
+        request.setValue("gzip, deflate, br", forHTTPHeaderField: "Accept-Encoding")
+        webView.load(request)
+        log("load \(loginURL)")
     }
 
     @objc private func finish() {
         guard !finished else { return }
         finished = true
-        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies {
-            [weak self] cookies in
+        log("finish clicked")
+        readCookies(attempt: 0)
+    }
+
+    private func readCookies(attempt: Int) {
+        let store = webView.configuration.websiteDataStore
+        store.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self else { return }
-            let records = cookies
-                .filter { cookie in
-                    allowedCookieDomains.contains { cookie.domain.hasSuffix($0) }
+            var values: [String: String] = [:]
+            let sorted = cookies.sorted { left, right in
+                left.domain.count > right.domain.count
+            }
+            for cookie in sorted {
+                guard !cookie.name.isEmpty, !cookie.value.isEmpty else { continue }
+                guard allowedCookieDomains.contains(where: {
+                    cookie.domain.hasSuffix($0)
+                }) else { continue }
+                if values[cookie.name] == nil {
+                    values[cookie.name] = cookie.value
                 }
-                .sorted { left, right in
-                    left.domain.count > right.domain.count
-                }
-                .compactMap { cookie -> CookieRecord? in
-                    guard !cookie.name.isEmpty, !cookie.value.isEmpty else {
-                        return nil
+            }
+            for (name, value) in self.capturedCookies where values[name] == nil {
+                values[name] = value
+            }
+
+            self.webView.evaluateJavaScript("document.cookie") {
+                [weak self] result, _ in
+                guard let self else { return }
+                if let text = result as? String {
+                    for part in text.split(separator: ";") {
+                        let item = String(part).trimmingCharacters(
+                            in: .whitespaces
+                        )
+                        guard let separator = item.firstIndex(of: "=") else {
+                            continue
+                        }
+                        let name = String(item[..<separator])
+                        let value = String(item[item.index(after: separator)...])
+                        if !name.isEmpty, !value.isEmpty, values[name] == nil {
+                            values[name] = value
+                        }
                     }
-                    return CookieRecord(
-                        name: cookie.name,
-                        value: cookie.value,
-                        domain: cookie.domain,
-                        path: cookie.path,
-                        secure: cookie.isSecure,
-                        httpOnly: cookie.isHTTPOnly
-                    )
                 }
 
-            var seen = Set<String>()
-            let unique = records.filter { record in
-                guard !seen.contains(record.name) else { return false }
-                seen.insert(record.name)
-                return true
+                let authNames = [
+                    "login_ticket", "ltoken", "ltoken_v2",
+                    "cookie_token", "cookie_token_v2",
+                ]
+                let hasAuth = authNames.contains { values[$0] != nil }
+                if !hasAuth, attempt < 8 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        self.readCookies(attempt: attempt + 1)
+                    }
+                    return
+                }
+                self.emitCookies(values)
             }
+        }
+    }
 
-            guard !unique.isEmpty else {
-                self.emit([
-                    "error": "no-cookies",
-                    "message": "登录窗口没有读取到米游社 Cookie",
-                ])
-                DispatchQueue.main.async { NSApp.terminate(nil) }
-                return
-            }
-
-            self.emit([
-                "cookies": unique.map { record in
-                    [
-                        "name": record.name,
-                        "value": record.value,
-                        "domain": record.domain,
-                        "path": record.path,
-                        "secure": record.secure,
-                        "httpOnly": record.httpOnly,
-                    ] as [String: Any]
-                },
-                "cookieNames": unique.map(\.name),
+    private func emitCookies(_ values: [String: String]) {
+        let names = values.keys.sorted()
+        log("finish cookie names \(names)")
+        guard !names.isEmpty else {
+            emit([
+                "error": "no-cookies",
+                "message": "登录窗口没有读取到米游社 Cookie",
+                "logPath": logPath,
             ])
             DispatchQueue.main.async { NSApp.terminate(nil) }
+            return
         }
+
+        emit([
+            "cookies": names.map { name in
+                ["name": name, "value": values[name] ?? ""] as [String: Any]
+            },
+            "cookieNames": names,
+            "logPath": logPath,
+        ])
+        DispatchQueue.main.async { NSApp.terminate(nil) }
     }
 
     private func emit(_ object: [String: Any]) {
@@ -193,6 +238,70 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         ascii.append(10)
         FileHandle.standardOutput.write(ascii)
         FileHandle.standardOutput.synchronizeFile()
+    }
+
+    private func log(_ message: String) {
+        let line = "\(Date()) \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        let url = URL(fileURLWithPath: logPath)
+        if !FileManager.default.fileExists(atPath: logPath) {
+            try? data.write(to: url, options: .atomic)
+            return
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        handle.seekToEndOfFile()
+        handle.write(data)
+        handle.closeFile()
+    }
+
+    private func captureCookies(from response: URLResponse) {
+        guard let http = response as? HTTPURLResponse,
+              let url = response.url
+        else { return }
+        var fields: [String: String] = [:]
+        for (key, value) in http.allHeaderFields {
+            if let key = key as? String, let value = value as? String {
+                fields[key] = value
+            }
+        }
+        for cookie in HTTPCookie.cookies(
+            withResponseHeaderFields: fields,
+            for: url
+        ) {
+            guard allowedCookieDomains.contains(where: {
+                cookie.domain.hasSuffix($0)
+            }) else { continue }
+            capturedCookies[cookie.name] = cookie.value
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didReceive response: URLResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        captureCookies(from: response)
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        log("didFinish \(webView.url?.absoluteString ?? "")")
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        log("didFailProvisional \(error.localizedDescription)")
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFail navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        log("didFail \(error.localizedDescription)")
     }
 
     func windowWillClose(_ notification: Notification) {

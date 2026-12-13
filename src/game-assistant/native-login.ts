@@ -24,7 +24,9 @@ export class NativeLoginError extends Error {
  * helper can read HttpOnly cookies from its own website data store.
  */
 export async function openNativeCookieLogin(): Promise<string> {
-  const binary = await resolveSidecarPath("yaaglm-cookie-login");
+  const binary = await resolveSidecarPath(
+    "YaaglmCookieLogin.app/Contents/MacOS/yaaglm-cookie-login"
+  );
   const result = await Neutralino.os.execCommand(build([binary]), {});
   const output = (result.stdOut ?? "").trim();
   if (!output) {
