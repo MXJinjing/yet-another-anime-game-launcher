@@ -10,7 +10,12 @@ import {
 } from "solid-js";
 import type { HoyoConnectGamePost } from "../clients/mhy/launcher-info";
 import { open } from "@platform/neutralino";
-import { friendlyError, createMiyousheClient } from "./miyoushe/client";
+import {
+  friendlyError,
+  createMiyousheClient,
+  setDeviceId,
+} from "./miyoushe/client";
+import { randomUuid } from "./miyoushe/primitives";
 import { normalizeCookie, validateCookie } from "./miyoushe/cookie";
 import { openSafariLogin, readSafariCookie } from "./browser-login";
 import { openNativeCookieLogin } from "./native-login";
@@ -826,8 +831,13 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   onMount(() => {
     void (async () => {
       try {
-        const loadedSettings = await loadAssistantSettings();
+        let loadedSettings = await loadAssistantSettings();
+        if (!loadedSettings.deviceId) {
+          loadedSettings = { ...loadedSettings, deviceId: randomUuid() };
+          void saveAssistantSettings(loadedSettings).catch(() => undefined);
+        }
         setSettings(loadedSettings);
+        setDeviceId(loadedSettings.deviceId);
         const stored = await loadStoredCookie();
         if (!stored.cookie) {
           setPhase("ready");

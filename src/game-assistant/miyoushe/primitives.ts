@@ -179,3 +179,11 @@ export function randomDeviceId(): string {
     raw.slice(20),
   ].join("-");
 }
+
+export function randomUuid(): string {
+  const hex = (length: number) =>
+    Array.from({ length }, () =>
+      Math.floor(Math.random() * 16).toString(16)
+    ).join("");
+  return `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`;
+}

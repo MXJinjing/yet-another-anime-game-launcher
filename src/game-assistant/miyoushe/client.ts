@@ -78,6 +78,7 @@ type ApiEnvelope<T> = {
 
 type RawRole = {
   game_biz?: string;
+  game_uid?: string;
   game_role_id?: string;
   region?: string;
   nickname?: string;
@@ -302,6 +303,16 @@ export const curlHttp: HttpClient = async request => {
 
 export type MiyousheClient = ReturnType<typeof createMiyousheClient>;
 
+let stableDeviceId = "";
+
+export function setDeviceId(value: string) {
+  stableDeviceId = value.trim();
+}
+
+export function currentDeviceId(): string {
+  return stableDeviceId || randomDeviceId();
+}
+
 export function createMiyousheClient(http: HttpClient = curlHttp) {
   async function send<T>(
     cookie: string,
@@ -364,6 +375,9 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       "x-rpc-app_version": RECORD_APP_VERSION,
       "x-rpc-client_type": "5",
       "x-rpc-language": "zh-cn",
+      "x-rpc-device_id": currentDeviceId(),
+      "User-Agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
       Referer:
         profile === "web"
           ? "https://user.mihoyo.com/"
@@ -387,7 +401,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       DS: ds,
       "x-rpc-app_version": SIGN_APP_VERSION,
       "x-rpc-client_type": "5",
-      "x-rpc-device_id": randomDeviceId(),
+      "x-rpc-device_id": currentDeviceId(),
       "x-rpc-sys_version": "12",
       "x-rpc-platform": "android",
       "x-rpc-channel": "miyousheluodi",
@@ -429,14 +443,15 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
               : raw.game_biz === "hkrpg_cn"
               ? "starrail"
               : undefined;
-          if (!game || !raw.game_role_id) continue;
-          const key = `${raw.game_biz}:${raw.game_role_id}`;
+          const roleUid = raw.game_uid ?? raw.game_role_id;
+          if (!game || !roleUid) continue;
+          const key = `${raw.game_biz}:${roleUid}`;
           if (seen.has(key)) continue;
           seen.add(key);
           roles.push({
             game,
             gameBiz: raw.game_biz ?? "",
-            uid: String(raw.game_role_id),
+            uid: String(roleUid),
             server: raw.region ?? "",
             nickname: raw.nickname ?? "未命名",
             level: asNumber(raw.level),
@@ -468,7 +483,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       const query = { uid };
       const envelope = await send<{ list?: RawRecordCard[] }>(cookie, {
         method: "GET",
-        url: `${RECORD_URL}/card/api/getGameRecordCard${queryString(query)}`,
+        url: `${RECORD_URL}/card/wapi/getGameRecordCard${queryString(query)}`,
         headers: recordHeaders(
           cookie,
           generateDs({ salt: CN_DS_SALT, query }),
@@ -903,7 +918,6 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     const ds = generateDs({ salt: CN_DS_SALT, query });
     const headers = {
       ...recordHeaders(cookie, ds),
-      "x-rpc-device_id": randomDeviceId(),
       "x-rpc-app_id": "bll8iq97cem8",
       "X-Requested-With": "com.mihoyo.hyperion",
     };

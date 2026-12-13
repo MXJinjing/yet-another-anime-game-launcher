@@ -12,6 +12,7 @@ export type AssistantSettings = {
   selectedStarrail: string;
   lastAutoSignDate: string;
   cookieSavedAt: number;
+  deviceId: string;
 };
 
 export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
@@ -20,6 +21,7 @@ export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
   selectedStarrail: "",
   lastAutoSignDate: "",
   cookieSavedAt: 0,
+  deviceId: "",
 };
 
 export type StoredCookie = {
@@ -50,6 +52,7 @@ export function parseAssistantSettings(raw: string): AssistantSettings {
           : "",
       cookieSavedAt:
         typeof parsed.cookieSavedAt === "number" ? parsed.cookieSavedAt : 0,
+      deviceId: typeof parsed.deviceId === "string" ? parsed.deviceId : "",
     };
   } catch {
     return { ...DEFAULT_ASSISTANT_SETTINGS };
