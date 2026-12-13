@@ -312,6 +312,43 @@ describe("Miyoushe client", () => {
     ).toBe(true);
   });
 
+  it("exchanges a user.mihoyo.com login ticket for an ltoken pair", async () => {
+    const { client, requests } = mockClient(request => {
+      expect(request.url).toContain("/auth/api/getMultiTokenByLoginTicket");
+      expect(request.url).toContain("login_ticket=ticket-1");
+      expect(request.url).toContain("uid=110030629");
+      return {
+        retcode: 0,
+        message: "OK",
+        data: {
+          list: [
+            { name: "stoken", token: "stoken-value" },
+            { name: "ltoken", token: "ltoken-value" },
+          ],
+        },
+      };
+    });
+
+    const result = await client.exchangeLoginTicket(
+      "login_ticket=ticket-1; login_uid=110030629; ltuid_v2=110030629"
+    );
+
+    expect(result).toContain("ltoken=ltoken-value");
+    expect(result).toContain("stoken=stoken-value");
+    expect(result).toContain("stuid=110030629");
+    expect(result).toContain("ltuid=110030629");
+    expect(result).not.toContain("login_ticket=");
+    expect(requests).toHaveLength(1);
+  });
+
+  it("leaves an existing ltoken cookie untouched", async () => {
+    const { client, requests } = mockClient(() => {
+      throw new Error("should not request");
+    });
+    await expect(client.exchangeLoginTicket(cookie)).resolves.toBe(cookie);
+    expect(requests).toHaveLength(0);
+  });
+
   it("maps privacy and cookie errors to user-facing messages", async () => {
     expect(friendlyError(new MiyousheError(-100, "bad", "cookie"))).toContain(
       "bad"

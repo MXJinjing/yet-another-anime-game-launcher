@@ -747,6 +747,85 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     return accountIdFromCookie(cookie);
   }
 
+  /**
+   * The native login window logs into user.mihoyo.com, where the short-lived
+   * `login_ticket` and `login_uid` cookies are available. Exchange them for a
+   * regular `ltoken`/`stoken` pair, which the game-record APIs accept.
+   */
+  async function exchangeLoginTicket(cookie: string): Promise<string> {
+    const map = parseCookie(cookie);
+    if (map["ltoken_v2"] || map["ltoken"]) return cookie;
+
+    const loginTicket = map["login_ticket"];
+    const loginUid =
+      map["login_uid"] ||
+      map["ltuid_v2"] ||
+      map["ltuid"] ||
+      map["account_id_v2"] ||
+      map["account_id"];
+    if (!loginTicket || !loginUid) {
+      const names = Object.keys(map).sort().join(", ");
+      throw new MiyousheError(
+        -100,
+        `登录窗口只拿到了这些 Cookie：${
+          names || "空"
+        }。没有 login_ticket 或 ltoken，请确认登录完成后再点“完成，读取 Cookie”。`,
+        "cookie"
+      );
+    }
+
+    const query = {
+      login_ticket: loginTicket,
+      token_types: 3,
+      uid: loginUid,
+    };
+    const ds = generateDs({ salt: CN_DS_SALT, query });
+    const headers = {
+      ...recordHeaders(cookie, ds),
+      "x-rpc-device_id": randomDeviceId(),
+    };
+    const envelope = await send<{
+      list?: { name?: string; token?: string }[];
+    }>(cookie, {
+      method: "GET",
+      url: `${TAKUMI_URL}/auth/api/getMultiTokenByLoginTicket${queryString(
+        query
+      )}`,
+      headers,
+    });
+    const data = assertOk(envelope, { context: "读取登录凭证" });
+    const tokens = data?.list ?? [];
+    const ltoken = tokens.find(item => item.name === "ltoken")?.token;
+    const stoken = tokens.find(item => item.name === "stoken")?.token;
+    if (!ltoken) {
+      throw new MiyousheError(
+        -100,
+        "米哈游账号中心没有返回 ltoken，请退出登录后重新登录再试。",
+        "cookie"
+      );
+    }
+
+    const passthrough = Object.entries(map).filter(
+      ([key]) =>
+        ![
+          "login_ticket",
+          "login_uid",
+          "stuid",
+          "stoken",
+          "ltuid",
+          "ltoken",
+        ].includes(key)
+    );
+    const parts = [
+      ...passthrough.map(([key, value]) => `${key}=${value}`),
+      `stuid=${loginUid}`,
+      ...(stoken ? [`stoken=${stoken}`] : []),
+      `ltuid=${loginUid}`,
+      `ltoken=${ltoken}`,
+    ];
+    return parts.join("; ");
+  }
+
   return {
     discoverRoles,
     getGenshinCharacters,
@@ -755,6 +834,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     getStarRailNote,
     getSignInfo,
     claimSign,
+    exchangeLoginTicket,
     accountId,
   };
 }

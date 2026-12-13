@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-private let loginURL = "https://www.miyoushe.com/"
+private let loginURL = "https://user.mihoyo.com/#/login/captcha"
 private let allowedCookieDomains = ["miyoushe.com", "mihoyo.com"]
 
 private struct CookieRecord {
@@ -18,11 +18,14 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
 {
     private var window: NSWindow!
     private var webView: WKWebView!
+    private weak var popupWebView: WKWebView?
     private var finished = false
+    private var loaded = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.uiDelegate = self
         webView.navigationDelegate = self
@@ -38,7 +41,7 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         bar.edgeInsets = NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
 
         let hint = NSTextField(
-            labelWithString: "在窗口里登录米游社，登录完成后点右侧按钮读取完整 Cookie"
+            labelWithString: "登录米哈游通行证后，点右侧按钮读取登录凭证"
         )
         hint.font = NSFont.systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
@@ -82,13 +85,37 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
             backing: .buffered,
             defer: false
         )
-        window.title = "登录米游社 · Yaaglm"
+        window.title = "登录米哈游通行证 · Yaaglm"
         window.minSize = NSSize(width: 760, height: 560)
         window.contentView = root
         window.delegate = self
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        prepareAndLoad()
+    }
+
+    private func prepareAndLoad() {
+        let store = webView.configuration.websiteDataStore
+        HTTPCookieStorage.shared.removeCookies(since: .distantPast)
+        store.removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+            modifiedSince: .distantPast
+        ) { [weak self] in
+            DispatchQueue.main.async {
+                self?.loadLoginPage()
+            }
+        }
+        // WebKit can occasionally skip the removal callback when its network
+        // process is starting. The guard in loadLoginPage makes this safe.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.loadLoginPage()
+        }
+    }
+
+    private func loadLoginPage() {
+        guard !loaded else { return }
+        loaded = true
         webView.load(URLRequest(url: URL(string: loginURL)!))
     }
 
@@ -145,7 +172,8 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
                         "secure": record.secure,
                         "httpOnly": record.httpOnly,
                     ] as [String: Any]
-                }
+                },
+                "cookieNames": unique.map(\.name),
             ])
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
@@ -187,10 +215,20 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if navigationAction.targetFrame == nil {
-            webView.load(navigationAction.request)
-        }
-        return nil
+        let popup = WKWebView(frame: webView.bounds, configuration: configuration)
+        popup.uiDelegate = self
+        popup.navigationDelegate = self
+        popup.customUserAgent = webView.customUserAgent
+        popup.autoresizingMask = [.width, .height]
+        webView.addSubview(popup)
+        popupWebView = popup
+        return popup
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        guard webView === popupWebView else { return }
+        webView.removeFromSuperview()
+        popupWebView = nil
     }
 }
 

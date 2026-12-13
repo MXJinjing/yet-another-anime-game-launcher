@@ -473,7 +473,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     setSafariBusy(true);
     setAuthError("");
     try {
-      const cookie = await openNativeCookieLogin();
+      const rawCookie = await openNativeCookieLogin();
+      const cookie = await client.exchangeLoginTicket(rawCookie);
       setCookieInput(cookie);
       await authenticate(cookie);
     } catch (error) {
