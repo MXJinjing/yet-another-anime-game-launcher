@@ -18,6 +18,10 @@ const TAKUMI_URL = "https://api-takumi.mihoyo.com";
 const RECORD_URL = "https://api-takumi-record.mihoyo.com/game_record/app";
 const CN_DS_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
 const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
+// The CN app identifiers the record APIs expect when the Cookie comes from
+// the web passport (v2 tokens) instead of the v1 ltoken/stoken pair.
+const CN_APP_ID = "bll8iq97cem8";
+const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.11.1";
 const SIGN_APP_VERSION = "2.70.1";
 const USER_AGENT =
@@ -329,8 +333,18 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     throw apiError(envelope.retcode, envelope.message, options.context);
   }
 
+  function usesV2Tokens(cookie: string) {
+    const map = parseCookie(cookie);
+    return Boolean(
+      map["ltoken_v2"] ||
+        map["cookie_token_v2"] ||
+        map["account_id_v2"] ||
+        map["ltuid_v2"]
+    );
+  }
+
   function recordHeaders(cookie: string, ds: string): Record<string, string> {
-    return {
+    const headers: Record<string, string> = {
       Cookie: cookie,
       DS: ds,
       "x-rpc-app_version": RECORD_APP_VERSION,
@@ -338,6 +352,12 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       "x-rpc-language": "zh-cn",
       Referer: "https://app.mihoyo.com/",
     };
+    if (usesV2Tokens(cookie)) {
+      headers["x-rpc-app_id"] = CN_APP_ID;
+      headers["x-rpc-channel"] = CN_APP_CHANNEL;
+      headers["X-Requested-With"] = "com.mihoyo.hyperion";
+    }
+    return headers;
   }
 
   function signHeaders(
@@ -417,7 +437,6 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
 
     return roles;
   }
-
   async function getGenshinCharacters(
     cookie: string,
     role: GameRole
@@ -754,8 +773,6 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
    */
   async function exchangeLoginTicket(cookie: string): Promise<string> {
     const map = parseCookie(cookie);
-    if (map["ltoken_v2"] || map["ltoken"]) return cookie;
-
     const loginTicket = map["login_ticket"];
     const loginUid =
       map["login_uid"] ||
@@ -763,13 +780,35 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       map["ltuid"] ||
       map["account_id_v2"] ||
       map["account_id"];
-    if (!loginTicket || !loginUid) {
+
+    // The passport login window usually lands a v2 Cookie set directly, which
+    // the record APIs accept as-is. Only exchange when a login_ticket is
+    // available, because the v1 pair is the better-tested path.
+    if (!loginTicket) {
+      if (
+        map["ltoken_v2"] ||
+        map["ltoken"] ||
+        map["cookie_token_v2"] ||
+        map["cookie_token"]
+      ) {
+        return cookie;
+      }
       const names = Object.keys(map).sort().join(", ");
       throw new MiyousheError(
         -100,
         `登录窗口只拿到了这些 Cookie：${
           names || "空"
-        }。没有 login_ticket 或 ltoken，请确认登录完成后再点“完成，读取 Cookie”。`,
+        }。没有 ltoken 或 cookie_token，请确认登录完成后再点“完成，读取 Cookie”。`,
+        "cookie"
+      );
+    }
+    if (!loginUid) {
+      const names = Object.keys(map).sort().join(", ");
+      throw new MiyousheError(
+        -100,
+        `登录窗口只拿到了这些 Cookie：${
+          names || "空"
+        }。没有 login_uid，请确认登录完成后再点“完成，读取 Cookie”。`,
         "cookie"
       );
     }

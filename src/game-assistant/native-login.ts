@@ -8,8 +8,10 @@ type NativeCookie = {
 
 type NativePayload = {
   cookies?: NativeCookie[];
+  cookieNames?: string[];
   error?: string;
   message?: string;
+  logPath?: string;
 };
 
 export class NativeLoginError extends Error {
@@ -18,6 +20,13 @@ export class NativeLoginError extends Error {
     this.name = "NativeLoginError";
   }
 }
+
+const IGNORED_COOKIES = new Set([
+  "SERVERID",
+  "SERVERCORSID",
+  "aliyungf_tc",
+  "MIHOYO_LOGIN_PLATFORM_LIFECYCLE_ID",
+]);
 
 /**
  * Opens the WKWebView login helper. Unlike Safari's `document.cookie`, the
@@ -45,24 +54,28 @@ export async function openNativeCookieLogin(): Promise<string> {
     throw new NativeLoginError("登录窗口返回了无法解析的数据。");
   }
 
-  if (payload.error || result.exitCode !== 0) {
-    throw new NativeLoginError(
-      payload.message ??
-        (payload.error === "cancelled"
-          ? "登录窗口已关闭，没有读取 Cookie。"
-          : "登录窗口没有读取到完整 Cookie。")
-    );
-  }
-
   const cookies = (payload.cookies ?? []).flatMap(cookie => {
     if (typeof cookie.name !== "string" || typeof cookie.value !== "string") {
       return [];
     }
     if (!cookie.name || !cookie.value) return [];
+    if (IGNORED_COOKIES.has(cookie.name)) return [];
     return [`${cookie.name}=${cookie.value}`];
   });
+  // The helper terminates through NSApp.terminate, so the process exit code
+  // can differ from 0 even when it printed a full cookie set. Trust the payload
+  // as long as it actually contains cookies.
   if (cookies.length === 0) {
-    throw new NativeLoginError("登录窗口没有读取到米游社 Cookie。");
+    if (payload.error === "cancelled") {
+      throw new NativeLoginError("登录窗口已关闭，没有读取 Cookie。");
+    }
+    const names = (payload.cookieNames ?? []).join(", ");
+    throw new NativeLoginError(
+      payload.message ??
+        (names
+          ? `登录窗口只拿到了这些 Cookie：${names}`
+          : "登录窗口没有读取到米游社 Cookie。")
+    );
   }
   return cookies.join("; ");
 }
