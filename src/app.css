@@ -415,6 +415,24 @@ textarea,
   background: rgba(var(--app-ink), 0.24);
 }
 
+.hyp-assistant-button {
+  margin-top: 18px;
+}
+
+.hyp-assistant-button.active {
+  color: var(--hyp-accent-text, #333333);
+  background: var(--hyp-accent, #ffd834);
+}
+
+.hyp-assistant-icon {
+  width: 21px;
+  height: 21px;
+}
+
+.hyp-assistant-button + .hyp-library-button {
+  margin-top: 8px;
+}
+
 .hyp-gear-icon,
 .hyp-download-cancel-icon,
 .hyp-menu-icon,

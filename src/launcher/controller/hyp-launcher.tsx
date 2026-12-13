@@ -85,6 +85,7 @@ import {
 import { GameIcon } from "../components/game-icon";
 import { GameLibraryView, GameLibraryItem } from "../views/game-library";
 import { MhyClientView } from "../views/clients/mhy";
+import { GameAssistantView } from "../../game-assistant/view";
 import settingsIcon from "../../assets/icons/settings.svg";
 import userIcon from "../../assets/icons/user.svg";
 import { AppModal } from "../../components/app-modal";
@@ -706,8 +707,15 @@ export async function createHypLauncher({
         else window.clearTimeout(scheduled as number);
       });
     });
+    const initialAssistantOpen =
+      showLibrary && anyInstalled && lastView === "assistant";
+    const [assistantOpen, setAssistantOpen] = createSignal(
+      initialAssistantOpen
+    );
     const initialLibraryOpen =
-      showLibrary && (!anyInstalled || lastView === "library");
+      showLibrary &&
+      !initialAssistantOpen &&
+      (!anyInstalled || lastView === "library");
     const [libraryOpen, setLibraryOpen] = createSignal(initialLibraryOpen);
     const [libraryMounted, setLibraryMounted] =
       createSignal(initialLibraryOpen);
@@ -723,6 +731,7 @@ export async function createHypLauncher({
         clearTimeout(libraryCloseTimer);
         libraryCloseTimer = undefined;
       }
+      setAssistantOpen(false);
       setLibraryClosing(false);
       setLibraryMounted(true);
       setLibraryOpen(true);
@@ -744,6 +753,27 @@ export async function createHypLauncher({
     function toggleLibrary() {
       if (libraryOpen()) closeLibrary();
       else openLibrary();
+    }
+
+    function closeAssistant() {
+      if (!assistantOpen()) return;
+      setAssistantOpen(false);
+      if (showLibrary) {
+        void setKey("hyp_last_view", selectedGame().id);
+      }
+    }
+
+    function openAssistant() {
+      if (assistantOpen()) {
+        closeAssistant();
+        return;
+      }
+      setDownloadManagerOpen(false);
+      closeLibrary();
+      setAssistantOpen(true);
+      if (showLibrary) {
+        void setKey("hyp_last_view", "assistant");
+      }
     }
 
     const libraryItems = () =>
@@ -2123,6 +2153,7 @@ export async function createHypLauncher({
       setDownloadManagerOpen(false);
       setSelectedGameIndex(index);
       setVideoLoaded(false);
+      setAssistantOpen(false);
       closeLibrary();
       if (showLibrary && game) {
         void setKey("hyp_last_view", game.id);
@@ -2419,6 +2450,32 @@ export async function createHypLauncher({
             <button
               classList={{
                 "hyp-rail-button": true,
+                "hyp-assistant-button": true,
+                active: assistantOpen(),
+              }}
+              aria-label="游戏助手"
+              aria-pressed={assistantOpen()}
+              title="游戏助手"
+              onClick={openAssistant}
+            >
+              <svg
+                class="hyp-assistant-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M12 2.8 14.05 9.95 21.2 12l-7.15 2.05L12 21.2l-2.05-7.15L2.8 12l7.15-2.05L12 2.8Z"
+                  fill="currentColor"
+                />
+                <circle cx="18.6" cy="5.4" r="1.5" fill="currentColor" />
+              </svg>
+            </button>
+          </Show>
+          <Show when={showLibrary}>
+            <button
+              classList={{
+                "hyp-rail-button": true,
                 "hyp-library-button": true,
                 active: libraryOpen(),
               }}
@@ -2490,19 +2547,32 @@ export async function createHypLauncher({
         <main
           classList={{
             "hyp-stage": true,
-            "hyp-stage--with-launch-tools": Boolean(pullGame()),
-            "library-open": libraryMounted(),
+            "hyp-stage--with-launch-tools":
+              Boolean(pullGame()) && !assistantOpen(),
+            "library-open": libraryMounted() && !assistantOpen(),
           }}
-          aria-label={selectedGame().title}
+          aria-label={assistantOpen() ? "游戏助手" : selectedGame().title}
         >
-          <MhyClientView
-            client={selectedGame().client}
-            channelName={
-              selectedGame().client.uiContent.channelName ||
-              selectedGame().id.toUpperCase()
-            }
-          />
-          <Show when={libraryMounted()}>
+          <Show when={!assistantOpen()}>
+            <MhyClientView
+              client={selectedGame().client}
+              channelName={
+                selectedGame().client.uiContent.channelName ||
+                selectedGame().id.toUpperCase()
+              }
+            />
+          </Show>
+          <Show when={assistantOpen()}>
+            <GameAssistantView
+              games={games.map(game => ({
+                id: game.id,
+                title: game.title,
+                posts: () => game.client.uiContent.posts ?? [],
+              }))}
+              onClose={closeAssistant}
+            />
+          </Show>
+          <Show when={libraryMounted() && !assistantOpen()}>
             <GameLibraryView
               games={libraryItems()}
               themeColor={themeHex()}
@@ -2573,7 +2643,8 @@ export async function createHypLauncher({
           </Show>
         </AppModal>
 
-        <section class="hyp-action-area">
+        <Show when={!assistantOpen()}>
+          <section class="hyp-action-area">
           <div class="hyp-action-group">
             <Show when={globalProgressPanel()}>
               <ProgressPanel panel={globalProgressPanel} locale={locale} />
@@ -2880,6 +2951,7 @@ export async function createHypLauncher({
             </div>
           </div>
         </section>
+        </Show>
 
         <Show when={nativeSettingsGame()}>
           {game => {

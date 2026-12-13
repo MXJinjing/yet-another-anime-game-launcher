@@ -1,0 +1,786 @@
+import { build } from "@platform/shell";
+import { accountIdFromCookie, parseCookie, validateCookie } from "./cookie";
+import { generateDs, pythonJson, randomDeviceId } from "./primitives";
+import { attachGenshinScore, attachStarRailScore, property } from "../score";
+import type {
+  AssistantGame,
+  GameRole,
+  GenshinCharacter,
+  GenshinNote,
+  HsrCharacter,
+  NewsPost,
+  SignClaimResult,
+  SignInfo,
+  StarRailNote,
+} from "../types";
+
+const TAKUMI_URL = "https://api-takumi.mihoyo.com";
+const RECORD_URL = "https://api-takumi-record.mihoyo.com/game_record/app";
+const CN_DS_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
+const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
+const RECORD_APP_VERSION = "2.11.1";
+const SIGN_APP_VERSION = "2.70.1";
+const USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+const ACT_IDS: Record<AssistantGame, string> = {
+  genshin: "e202311201442471",
+  starrail: "e202304121516551",
+};
+
+const LUNA_PATHS: Record<AssistantGame, string> = {
+  genshin: "hk4e",
+  starrail: "hkrpg",
+};
+
+const SIGN_GAME_HEADERS: Record<AssistantGame, string> = {
+  genshin: "hk4e",
+  starrail: "hkrpg",
+};
+
+export type HttpRequest = {
+  method: "GET" | "POST";
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+};
+
+export type HttpClient = (request: HttpRequest) => Promise<string>;
+
+export type MiyousheErrorKind =
+  | "cookie"
+  | "privacy"
+  | "risk"
+  | "network"
+  | "api";
+
+export class MiyousheError extends Error {
+  constructor(
+    readonly retcode: number,
+    message: string,
+    readonly kind: MiyousheErrorKind = "api"
+  ) {
+    super(message);
+    this.name = "MiyousheError";
+  }
+}
+
+type ApiEnvelope<T> = {
+  retcode: number;
+  message: string;
+  data: T | null;
+};
+
+type RawRole = {
+  game_biz?: string;
+  game_role_id?: string;
+  region?: string;
+  nickname?: string;
+  level?: number;
+  region_name?: string;
+};
+
+type RawProperty = {
+  property_type?: number;
+  name?: string;
+  value?: string | number;
+  base?: string;
+  add?: string;
+  final?: string;
+  info?: { name?: string };
+};
+
+type RawGenshinWeapon = {
+  name?: string;
+  icon?: string;
+  rarity?: number;
+  level?: number;
+  affix_level?: number;
+  main_property?: RawProperty;
+  sub_property?: RawProperty;
+};
+
+type RawGenshinArtifact = {
+  id?: number;
+  name?: string;
+  icon?: string;
+  pos_name?: string;
+  pos?: number;
+  rarity?: number;
+  level?: number;
+  set?: { name?: string };
+  main_property?: RawProperty;
+  sub_property_list?: RawProperty[];
+};
+
+type RawGenshinSkill = {
+  name?: string;
+  level?: number;
+};
+
+type RawGenshinCharacter = {
+  id?: number;
+  name?: string;
+  icon?: string;
+  rarity?: number;
+  element?: string;
+  level?: number;
+  fetter?: number;
+  actived_constellation_num?: number;
+  base?: RawGenshinCharacter;
+  weapon?: RawGenshinWeapon;
+  relics?: RawGenshinArtifact[];
+  skills?: RawGenshinSkill[];
+  selected_properties?: RawProperty[];
+  base_properties?: RawProperty[];
+  extra_properties?: RawProperty[];
+  element_properties?: RawProperty[];
+};
+
+type RawGenshinDetailResponse = {
+  list?: RawGenshinCharacter[];
+  property_map?: Record<string, { name?: string }>;
+};
+
+type RawHsrEquip = {
+  name?: string;
+  icon?: string;
+  rarity?: number;
+  level?: number;
+  rank?: number;
+};
+
+type RawHsrRelic = {
+  id?: number;
+  name?: string;
+  icon?: string;
+  rarity?: number;
+  level?: number;
+  main_property?: RawProperty;
+  properties?: RawProperty[];
+};
+
+type RawHsrSkill = {
+  point_type?: number;
+  level?: number;
+  skill_stages?: { name?: string }[];
+};
+
+type RawHsrCharacter = {
+  id?: number;
+  name?: string;
+  icon?: string;
+  rarity?: number;
+  element?: string;
+  base_type?: number;
+  level?: number;
+  rank?: number;
+  equip?: RawHsrEquip;
+  relics?: RawHsrRelic[];
+  ornaments?: RawHsrRelic[];
+  properties?: RawProperty[];
+  skills?: RawHsrSkill[];
+};
+
+type RawHsrResponse = {
+  avatar_list?: RawHsrCharacter[];
+  property_info?: Record<string, { name?: string }>;
+};
+
+type RawGenshinNote = {
+  current_resin?: number;
+  max_resin?: number;
+  resin_recovery_time?: string | number;
+  finished_task_num?: number;
+  total_task_num?: number;
+  current_home_coin?: number;
+  max_home_coin?: number;
+  home_coin_recovery_time?: string | number;
+  remain_resin_discount_num?: number;
+  resin_discount_num_limit?: number;
+};
+
+type RawHsrNote = {
+  current_stamina?: number;
+  max_stamina?: number;
+  stamina_recover_time?: string | number;
+  accepted_epedition_num?: number;
+  accepted_expedition_num?: number;
+  total_expedition_num?: number;
+  current_train_score?: number;
+  max_train_score?: number;
+  current_rogue_score?: number;
+  max_rogue_score?: number;
+  current_reserve_stamina?: number;
+  is_reserve_stamina_full?: boolean;
+};
+
+const HSR_PATH_NAMES: Record<number, string> = {
+  1: "毁灭",
+  2: "巡猎",
+  3: "智识",
+  4: "同谐",
+  5: "虚无",
+  6: "存护",
+  7: "丰饶",
+  8: "记忆",
+};
+
+const HSR_SKILL_NAMES: Record<number, string> = {
+  1: "普攻",
+  2: "战技",
+  3: "终结技",
+  4: "天赋",
+  5: "秘技",
+  6: "忆灵技",
+};
+
+function asNumber(value: string | number | undefined, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function queryString(query: Record<string, string | number | undefined>) {
+  const parts = Object.entries(query)
+    .filter(
+      (entry): entry is [string, string | number] => entry[1] !== undefined
+    )
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`
+    );
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+function hasText(value: string | undefined): value is string {
+  return Boolean(value && value.length > 0);
+}
+
+/** The default transport uses curl so the WebView never hits MiHoYo's CORS. */
+export const curlHttp: HttpClient = async request => {
+  const segments: string[] = [
+    "curl",
+    "-sS",
+    "--max-time",
+    "20",
+    "--connect-timeout",
+    "8",
+    "-X",
+    request.method,
+  ];
+  for (const [key, value] of Object.entries(request.headers)) {
+    segments.push("-H", `${key}: ${value}`);
+  }
+  if (request.body !== undefined) {
+    segments.push("--data-raw", request.body);
+  }
+  segments.push(request.url);
+
+  // Never route this through `@runtime/command-runner`: it logs the full
+  // command, which would put the user's Cookie in yaaglm.log.
+  const result = await Neutralino.os.execCommand(build(segments), {});
+  if (result.exitCode !== 0) {
+    throw new MiyousheError(-1, "连接米游社失败，请检查网络后重试", "network");
+  }
+  return result.stdOut;
+};
+
+export type MiyousheClient = ReturnType<typeof createMiyousheClient>;
+
+export function createMiyousheClient(http: HttpClient = curlHttp) {
+  async function send<T>(
+    cookie: string,
+    request: Omit<HttpRequest, "headers"> & {
+      headers?: Record<string, string>;
+    }
+  ): Promise<ApiEnvelope<T>> {
+    const text = await http({
+      ...request,
+      headers: {
+        Accept: "application/json",
+        "User-Agent": USER_AGENT,
+        ...(request.body !== undefined
+          ? { "Content-Type": "application/json" }
+          : {}),
+        ...request.headers,
+        Cookie: cookie,
+      },
+    });
+
+    let envelope: ApiEnvelope<T>;
+    try {
+      envelope = JSON.parse(text) as ApiEnvelope<T>;
+    } catch {
+      throw new MiyousheError(-1, "米游社返回了无法解析的数据", "api");
+    }
+    if (typeof envelope.retcode !== "number") {
+      throw new MiyousheError(-1, "米游社返回了异常数据", "api");
+    }
+    return envelope;
+  }
+
+  function assertOk<T>(
+    envelope: ApiEnvelope<T>,
+    options: { allow?: number[]; context?: string } = {}
+  ): T | null {
+    if (envelope.retcode === 0) return envelope.data;
+    if (options.allow?.includes(envelope.retcode)) return envelope.data;
+    throw apiError(envelope.retcode, envelope.message, options.context);
+  }
+
+  function recordHeaders(cookie: string, ds: string): Record<string, string> {
+    return {
+      Cookie: cookie,
+      DS: ds,
+      "x-rpc-app_version": RECORD_APP_VERSION,
+      "x-rpc-client_type": "5",
+      "x-rpc-language": "zh-cn",
+      Referer: "https://app.mihoyo.com/",
+    };
+  }
+
+  function signHeaders(
+    cookie: string,
+    ds: string,
+    game: AssistantGame
+  ): Record<string, string> {
+    return {
+      Cookie: cookie,
+      DS: ds,
+      "x-rpc-app_version": SIGN_APP_VERSION,
+      "x-rpc-client_type": "5",
+      "x-rpc-device_id": randomDeviceId(),
+      "x-rpc-sys_version": "12",
+      "x-rpc-platform": "android",
+      "x-rpc-channel": "miyousheluodi",
+      "x-rpc-signgame": SIGN_GAME_HEADERS[game],
+      Referer: "https://act.mihoyo.com/",
+    };
+  }
+
+  async function discoverRoles(cookie: string): Promise<GameRole[]> {
+    const invalid = validateCookie(cookie);
+    if (invalid) throw new MiyousheError(-100, invalid, "cookie");
+
+    const envelope = await send<{ list?: RawRole[] }>(cookie, {
+      method: "GET",
+      url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie`,
+      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT })),
+    });
+    const data = assertOk(envelope, { context: "读取账号角色" });
+    return (data?.list ?? [])
+      .map((raw): GameRole | undefined => {
+        const game: AssistantGame | undefined =
+          raw.game_biz === "hk4e_cn"
+            ? "genshin"
+            : raw.game_biz === "hkrpg_cn"
+            ? "starrail"
+            : undefined;
+        if (!game || !raw.game_role_id) return undefined;
+        return {
+          game,
+          gameBiz: raw.game_biz ?? "",
+          uid: String(raw.game_role_id),
+          server: raw.region ?? "",
+          nickname: raw.nickname ?? "未命名",
+          level: asNumber(raw.level),
+          regionName: raw.region_name,
+          region: raw.region,
+        };
+      })
+      .filter((role): role is GameRole => Boolean(role));
+  }
+
+  async function getGenshinCharacters(
+    cookie: string,
+    role: GameRole
+  ): Promise<GenshinCharacter[]> {
+    const listEnvelope = await send<{ list?: { id?: number }[] }>(cookie, {
+      method: "POST",
+      url: `${RECORD_URL}/genshin/api/character/list`,
+      body: pythonJson({ role_id: role.uid, server: role.server }),
+      headers: recordHeaders(
+        cookie,
+        generateDs({
+          salt: CN_DS_SALT,
+          body: { role_id: role.uid, server: role.server },
+        })
+      ),
+    });
+    const listData = assertOk(listEnvelope, { context: "读取原神角色列表" });
+    const ids = (listData?.list ?? [])
+      .map(item => item.id)
+      .filter((id): id is number => Number.isFinite(id));
+    if (ids.length === 0) return [];
+
+    const body = {
+      role_id: role.uid,
+      server: role.server,
+      character_ids: ids,
+    };
+    const detailEnvelope = await send<RawGenshinDetailResponse>(cookie, {
+      method: "POST",
+      url: `${RECORD_URL}/genshin/api/character/detail`,
+      body: pythonJson(body),
+      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, body })),
+    });
+    const detail = assertOk(detailEnvelope, {
+      context: "读取原神角色详情",
+    });
+    const properties = detail?.property_map ?? {};
+    const propertyName = (value: RawProperty | undefined) => {
+      if (!value) return undefined;
+      return (
+        value.info?.name ??
+        properties[String(value.property_type)]?.name ??
+        value.name
+      );
+    };
+
+    return (detail?.list ?? [])
+      .map(raw => {
+        if (!raw.id) return undefined;
+        const base = raw.base ?? {};
+        const weapon = raw.weapon;
+        const artifacts = (raw.relics ?? []).map(artifact => ({
+          id: artifact.id ?? 0,
+          name: artifact.name ?? "圣遗物",
+          icon: artifact.icon ?? "",
+          slot: artifact.pos_name ?? `位置 ${artifact.pos ?? ""}`,
+          rarity: artifact.rarity ?? 0,
+          level: artifact.level ?? 0,
+          setName: artifact.set?.name ?? "",
+          mainStat: property(
+            propertyName(artifact.main_property),
+            artifact.main_property?.value
+          ),
+          subStats: (artifact.sub_property_list ?? []).map(sub =>
+            property(propertyName(sub), sub.value)
+          ),
+        }));
+        const skills = (raw.skills ?? []).map(skill => ({
+          name: skill.name ?? "天赋",
+          level: skill.level ?? 0,
+        }));
+        const stats = [
+          ...(raw.selected_properties ?? []),
+          ...(raw.base_properties ?? []),
+          ...(raw.extra_properties ?? []),
+          ...(raw.element_properties ?? []),
+        ]
+          .map(stat => property(propertyName(stat), stat.final ?? stat.value))
+          .filter((stat, index, all) => {
+            return (
+              stat.value !== "-" &&
+              all.findIndex(candidate => candidate.name === stat.name) === index
+            );
+          })
+          .slice(0, 8);
+
+        return attachGenshinScore({
+          id: raw.id,
+          name: base.name ?? raw.name ?? "未知角色",
+          icon: base.icon ?? raw.icon ?? "",
+          rarity: base.rarity ?? raw.rarity ?? 0,
+          element: base.element ?? raw.element ?? "",
+          level: base.level ?? raw.level ?? 0,
+          constellation:
+            base.actived_constellation_num ??
+            raw.actived_constellation_num ??
+            0,
+          friendship: base.fetter ?? raw.fetter ?? 0,
+          weapon: weapon
+            ? {
+                name: weapon.name ?? "武器",
+                icon: weapon.icon ?? "",
+                rarity: weapon.rarity ?? 0,
+                level: weapon.level ?? 0,
+                refinement: weapon.affix_level ?? 1,
+                mainStat: weapon.main_property
+                  ? property(
+                      propertyName(weapon.main_property),
+                      weapon.main_property.value
+                    )
+                  : undefined,
+                subStat: weapon.sub_property
+                  ? property(
+                      propertyName(weapon.sub_property),
+                      weapon.sub_property.value
+                    )
+                  : undefined,
+              }
+            : undefined,
+          artifacts,
+          skills,
+          stats,
+        });
+      })
+      .filter((character): character is GenshinCharacter => Boolean(character))
+      .sort((left, right) => right.score - left.score);
+  }
+
+  async function getStarRailCharacters(
+    cookie: string,
+    role: GameRole
+  ): Promise<HsrCharacter[]> {
+    const body = {
+      role_id: role.uid,
+      server: role.server,
+      need_wiki: "true",
+    };
+    const envelope = await send<RawHsrResponse>(cookie, {
+      method: "POST",
+      url: `${RECORD_URL}/hkrpg/api/avatar/info`,
+      body: pythonJson(body),
+      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, body })),
+    });
+    const data = assertOk(envelope, { context: "读取星穹铁道角色" });
+    const propertyInfo = data?.property_info ?? {};
+    const propertyName = (value: RawProperty | undefined) => {
+      if (!value) return undefined;
+      return (
+        value.info?.name ??
+        propertyInfo[String(value.property_type)]?.name ??
+        value.name
+      );
+    };
+
+    return (data?.avatar_list ?? [])
+      .map(raw => {
+        if (!raw.id) return undefined;
+        const parseRelics = (relics: RawHsrRelic[] | undefined) =>
+          (relics ?? []).map(relic => ({
+            id: relic.id ?? 0,
+            name: relic.name ?? "遗器",
+            icon: relic.icon ?? "",
+            slot: "",
+            rarity: relic.rarity ?? 0,
+            level: relic.level ?? 0,
+            mainStat: property(
+              propertyName(relic.main_property),
+              relic.main_property?.value
+            ),
+            subStats: (relic.properties ?? []).map(sub =>
+              property(propertyName(sub), sub.value)
+            ),
+          }));
+
+        return attachStarRailScore({
+          id: raw.id,
+          name: raw.name ?? "未知角色",
+          icon: raw.icon ?? "",
+          rarity: raw.rarity ?? 0,
+          element: raw.element ?? "",
+          path: HSR_PATH_NAMES[raw.base_type ?? 0] ?? "未知命途",
+          level: raw.level ?? 0,
+          rank: raw.rank ?? 0,
+          equip: raw.equip
+            ? {
+                name: raw.equip.name ?? "光锥",
+                icon: raw.equip.icon ?? "",
+                rarity: raw.equip.rarity ?? 0,
+                level: raw.equip.level ?? 0,
+                rank: raw.equip.rank ?? 1,
+              }
+            : undefined,
+          relics: parseRelics(raw.relics),
+          ornaments: parseRelics(raw.ornaments),
+          skills: (raw.skills ?? []).map(skill => ({
+            name:
+              skill.skill_stages?.[0]?.name ??
+              HSR_SKILL_NAMES[skill.point_type ?? 0] ??
+              "技能",
+            level: skill.level ?? 0,
+          })),
+          stats: (raw.properties ?? [])
+            .map(stat => property(propertyName(stat), stat.final ?? stat.value))
+            .filter(stat => stat.value !== "-")
+            .slice(0, 10),
+        });
+      })
+      .filter((character): character is HsrCharacter => Boolean(character))
+      .sort((left, right) => right.score - left.score);
+  }
+
+  async function getGenshinNote(
+    cookie: string,
+    role: GameRole
+  ): Promise<GenshinNote> {
+    const query = { role_id: role.uid, server: role.server };
+    const envelope = await send<RawGenshinNote>(cookie, {
+      method: "GET",
+      url: `${RECORD_URL}/genshin/api/dailyNote${queryString(query)}`,
+      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, query })),
+    });
+    const data = assertOk(envelope, { context: "读取原神实时便笺" });
+    return {
+      currentResin: asNumber(data?.current_resin),
+      maxResin: asNumber(data?.max_resin, 200),
+      resinRecoverSeconds: asNumber(data?.resin_recovery_time),
+      completedCommissions: asNumber(data?.finished_task_num),
+      totalCommissions: asNumber(data?.total_task_num, 4),
+      currentHomeCoin: asNumber(data?.current_home_coin),
+      maxHomeCoin: asNumber(data?.max_home_coin),
+      homeCoinRecoverSeconds: asNumber(data?.home_coin_recovery_time),
+      remainingResinDiscounts: asNumber(data?.remain_resin_discount_num),
+      maxResinDiscounts: asNumber(data?.resin_discount_num_limit, 3),
+    };
+  }
+
+  async function getStarRailNote(
+    cookie: string,
+    role: GameRole
+  ): Promise<StarRailNote> {
+    const query = { role_id: role.uid, server: role.server };
+    const envelope = await send<RawHsrNote>(cookie, {
+      method: "GET",
+      url: `${RECORD_URL}/hkrpg/api/note${queryString(query)}`,
+      headers: recordHeaders(cookie, generateDs({ salt: CN_DS_SALT, query })),
+    });
+    const data = assertOk(envelope, { context: "读取星穹铁道实时便笺" });
+    return {
+      currentStamina: asNumber(data?.current_stamina),
+      maxStamina: asNumber(data?.max_stamina, 300),
+      staminaRecoverSeconds: asNumber(data?.stamina_recover_time),
+      acceptedExpeditions: asNumber(
+        data?.accepted_epedition_num ?? data?.accepted_expedition_num
+      ),
+      totalExpeditions: asNumber(data?.total_expedition_num),
+      currentTrainScore: asNumber(data?.current_train_score),
+      maxTrainScore: asNumber(data?.max_train_score),
+      currentRogueScore: asNumber(data?.current_rogue_score),
+      maxRogueScore: asNumber(data?.max_rogue_score),
+      reserveStamina: asNumber(data?.current_reserve_stamina),
+      reserveStaminaFull: Boolean(data?.is_reserve_stamina_full),
+    };
+  }
+
+  async function getSignInfo(
+    cookie: string,
+    game: AssistantGame,
+    role: GameRole
+  ): Promise<SignInfo> {
+    const query = {
+      act_id: ACT_IDS[game],
+      uid: role.uid,
+      region: role.server,
+    };
+    const dsQuery = { uid: role.uid, region: role.server };
+    const envelope = await send<{
+      is_sign?: boolean;
+      total_sign_day?: number;
+    }>(cookie, {
+      method: "GET",
+      url: `${TAKUMI_URL}/event/luna/${LUNA_PATHS[game]}/info${queryString(
+        query
+      )}`,
+      headers: signHeaders(
+        cookie,
+        generateDs({ salt: CN_SIGN_DS_SALT, query: dsQuery }),
+        game
+      ),
+    });
+    const data = assertOk(envelope, { context: "读取签到状态" });
+    return {
+      signed: Boolean(data?.is_sign),
+      totalDays: asNumber(data?.total_sign_day),
+    };
+  }
+
+  async function claimSign(
+    cookie: string,
+    game: AssistantGame,
+    role: GameRole
+  ): Promise<SignClaimResult> {
+    const query = {
+      act_id: ACT_IDS[game],
+      uid: role.uid,
+      region: role.server,
+    };
+    const dsQuery = { uid: role.uid, region: role.server };
+    const envelope = await send<unknown>(cookie, {
+      method: "POST",
+      url: `${TAKUMI_URL}/event/luna/${LUNA_PATHS[game]}/sign${queryString(
+        query
+      )}`,
+      headers: signHeaders(
+        cookie,
+        generateDs({ salt: CN_SIGN_DS_SALT, query: dsQuery }),
+        game
+      ),
+    });
+    assertOk(envelope, { allow: [-5003], context: "签到" });
+    if (envelope.retcode === -5003) {
+      return { alreadySigned: true, message: "今天已经签过了" };
+    }
+    return { alreadySigned: false, message: "签到成功" };
+  }
+
+  function accountId(cookie: string) {
+    return accountIdFromCookie(cookie);
+  }
+
+  return {
+    discoverRoles,
+    getGenshinCharacters,
+    getStarRailCharacters,
+    getGenshinNote,
+    getStarRailNote,
+    getSignInfo,
+    claimSign,
+    accountId,
+  };
+}
+
+export function apiError(
+  retcode: number,
+  message: string,
+  context = "读取数据"
+): MiyousheError {
+  const original = message || "未知错误";
+  if (retcode === -100 || retcode === 10001) {
+    return new MiyousheError(
+      retcode,
+      "Cookie 已失效，请重新登录米游社后复制新的 Cookie",
+      "cookie"
+    );
+  }
+  if (retcode === 10102) {
+    return new MiyousheError(
+      retcode,
+      "角色详情未公开，请在米游社「游戏记录」里打开角色详情展示",
+      "privacy"
+    );
+  }
+  if (retcode === 1034 || retcode === 10035 || retcode === 5003) {
+    return new MiyousheError(
+      retcode,
+      "触发了米游社验证码或风控，请稍后再试，或去米游社手动签到",
+      "risk"
+    );
+  }
+  if (retcode === -110) {
+    return new MiyousheError(retcode, "访问太频繁了，请等几分钟再刷新", "api");
+  }
+  if (retcode === 10101) {
+    return new MiyousheError(
+      retcode,
+      "这个 Cookie 今天读取的账号太多了，请明天再试",
+      "api"
+    );
+  }
+  return new MiyousheError(
+    retcode,
+    `${context}失败：${original}（${retcode}）`,
+    "api"
+  );
+}
+
+export function friendlyError(error: unknown): string {
+  if (error instanceof MiyousheError) return error.message;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+export type { NewsPost };
