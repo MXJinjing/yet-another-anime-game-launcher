@@ -1054,29 +1054,6 @@ export function GameAssistantView(props: GameAssistantViewProps) {
                 </button>
               </Show>
             </div>
-            <label class="ga-field-label" for="ga-cookie-input">
-              米游社网页 Cookie
-            </label>
-            <div class="ga-cookie-wrap">
-              <textarea
-                id="ga-cookie-input"
-                class="ga-cookie-input"
-                classList={{ "ga-cookie-masked": !showCookie() }}
-                value={cookieInput()}
-                onInput={event => setCookieInput(event.currentTarget.value)}
-                placeholder="ltoken_v2=...; ltmid_v2=...; ..."
-                spellcheck={false}
-                autocomplete="off"
-                rows={7}
-              />
-              <button
-                type="button"
-                class="ga-cookie-toggle"
-                onClick={() => setShowCookie(value => !value)}
-              >
-                {showCookie() ? "隐藏" : "显示"}
-              </button>
-            </div>
             <Show when={authError()}>
               <p class="ga-form-error">{authError()}</p>
             </Show>
@@ -1097,35 +1074,11 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               >
                 {safariBusy() ? "登录窗口中…" : "打开登录窗口"}
               </button>
-              <button
-                type="button"
-                class="ga-button ga-button-ghost"
-                disabled={safariBusy()}
-                onClick={() => void handleOpenSafariLogin()}
-              >
-                打开 Safari 登录
-              </button>
-              <button
-                type="button"
-                class="ga-button ga-button-ghost"
-                disabled={safariBusy()}
-                onClick={() => void handleReadSafariCookie()}
-              >
-                读取 Safari Cookie
-              </button>
-              <button
-                type="button"
-                class="ga-button"
-                disabled={authBusy() || !cookieInput().trim()}
-                onClick={() => void handleLogin()}
-              >
-                {authBusy() ? "验证中…" : "验证并保存"}
-              </button>
             </div>
             <p class="ga-field-hint">
-              推荐点“打开登录窗口”，在窗口里登录米游社，登录完成后会自动读取完整
-              Cookie 并连接。Safari 只能读到非 HttpOnly 字段，可能缺少
-              ltoken，仅作备用方案；也可以手动粘贴 Cookie。
+              推荐直接用米游社 App
+              扫码登录：启动器会自己开一个会话，角色、便笺和签到都复用同一个设备身份，最不容易触发验证码。“打开登录窗口”是备用方式，登录完成后会自动读取完整
+              Cookie。
             </p>
             <Show when={qrSvg()}>
               <div class="ga-qr">

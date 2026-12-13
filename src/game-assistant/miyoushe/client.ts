@@ -30,7 +30,7 @@ const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
 // the web passport (v2 tokens) instead of the v1 ltoken/stoken pair.
 const CN_APP_ID = "bll8iq97cem8";
 const CN_APP_CHANNEL = "miyousheluodi";
-const RECORD_APP_VERSION = "2.11.1";
+const RECORD_APP_VERSION = "2.40.1";
 const SIGN_APP_VERSION = "2.70.1";
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
@@ -47,67 +47,35 @@ const DEVICE_SYS = "13";
 
 function webviewUserAgent(appVersion: string) {
   return (
-    `Mozilla/5.0 (Linux; Android ${DEVICE_SYS}; ${DEVICE_MODEL} Build/TKQ1.220829.002; wv) ` +
-    "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/108.0.5359.128 " +
+    `Mozilla/5.0 (Linux; Android 12; ${currentDeviceId()}) ` +
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.73 " +
     `Mobile Safari/537.36 miHoYoBBS/${appVersion}`
   );
 }
 
 function fingerprintExtensions() {
+  const id = currentDeviceId().toUpperCase();
   return {
-    proxyStatus: 0,
-    isRoot: 0,
-    romCapacity: "512",
-    deviceName: DEVICE_MODEL,
-    productName: DEVICE_PRODUCT,
-    romRemain: "300",
-    hostname: "localhost",
-    screenSize: "1080x2400",
-    isTablet: 0,
-    aaid: "",
-    model: DEVICE_MODEL,
-    brand: "XiaoMi",
-    hardware: "qcom",
-    deviceType: DEVICE_PRODUCT,
-    devId: "REL",
-    serialNumber: "unknown",
-    sdCapacity: 512215,
-    buildTime: "1693626947000",
-    buildUser: "android-build",
-    simState: 5,
-    ramRemain: "200000",
-    appUpdateTimeDiff: 1702604034482,
-    deviceInfo: `XiaoMi/${DEVICE_PRODUCT}/${DEVICE_PRODUCT}:13/SKQ1.221119.001/T.118e6c7:user/release-keys`,
-    vaid: "",
-    buildType: "user",
-    sdkVersion: "34",
-    ui_mode: "UI_MODE_TYPE_NORMAL",
-    isMockLocation: 0,
-    cpuType: "arm64-v8a",
-    isAirMode: 0,
-    ringMode: 2,
-    chargeStatus: 1,
-    manufacturer: "XiaoMi",
-    emulatorStatus: 0,
-    appMemory: "512",
-    osVersion: DEVICE_SYS,
-    vendor: "unknown",
-    accelerometer: "1.4x7.1x6.2",
-    sdRemain: 200000,
-    buildTags: "release-keys",
-    packageName: "com.mihoyo.hyperion",
-    networkType: "WiFi",
-    oaid: "",
-    debugStatus: 1,
-    ramCapacity: "469679",
-    magnetometer: "20.0x-27.4x2.1",
-    display: `${DEVICE_PRODUCT}_13.1.0.181(CN01)`,
-    appInstallTimeDiff: 1688455751496,
-    packageVersion: "2.11.1",
-    gyroscope: "0.03x0.01x0.01",
-    batteryStatus: 100,
-    hasKeyboard: 0,
-    board: "taro",
+    proxyStatus: "0",
+    accelerometer: "-0.159515x-0.830887x-0.682495",
+    ramCapacity: "3746",
+    IDFV: id,
+    gyroscope: "-0.191951x-0.112927x0.632637",
+    isJailBreak: "0",
+    model: "iPhone12,5",
+    ramRemain: "115",
+    chargeStatus: "1",
+    networkType: "WIFI",
+    vendor: "--",
+    osVersion: "17.0.2",
+    batteryStatus: "50",
+    screenSize: "414x896",
+    cpuCores: "6",
+    appMemory: "55",
+    romCapacity: "488153",
+    romRemain: "157348",
+    cpuType: "CPU_TYPE_ARM64",
+    magnetometer: "-84.426331x-89.708435x-37.117889",
   };
 }
 
@@ -122,14 +90,13 @@ async function ensureDeviceFp(): Promise<string> {
   }
   const deviceId = currentDeviceId();
   const body = JSON.stringify({
-    device_id: deviceId.replace(/-/g, "").slice(0, 16),
+    device_id: deviceId.toUpperCase(),
     seed_id: randomUuid(),
-    platform: "2",
+    platform: "1",
     seed_time: String(Date.now()),
     ext_fields: JSON.stringify(fingerprintExtensions()),
     app_name: "bbs_cn",
-    bbs_device_id: deviceId,
-    device_fp: randomHex(13),
+    device_fp: "38d7ee834d1e9",
   });
   try {
     const res = await curlHttpRaw({
@@ -653,14 +620,12 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       "x-rpc-app_version": RECORD_APP_VERSION,
       "x-rpc-client_type": "5",
       "x-rpc-device_id": currentDeviceId(),
-      "x-rpc-device_model": DEVICE_MODEL,
-      "x-rpc-device_name": `Xiaomi ${DEVICE_MODEL}`,
-      "x-rpc-sys_version": DEVICE_SYS,
-      "x-rpc-channel": "xiaomi",
+      "x-rpc-sys_version": "12",
+      "x-rpc-channel": "miyousheluodi",
       "x-rpc-language": "zh-cn",
       "x-requested-with": "com.mihoyo.hyperion",
-      Origin: new URL(base).origin,
-      Referer: "https://webstatic.mihoyo.com",
+      Origin: "https://webstatic.mihoyo.com",
+      Referer: "https://webstatic.mihoyo.com/",
       "User-Agent": webviewUserAgent(RECORD_APP_VERSION),
       Accept: "application/json",
     };
