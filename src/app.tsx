@@ -48,6 +48,7 @@ import {
   getReleaseAssetsForVersion,
   isUpdateHalfApplied,
   UPDATE_DOWNLOAD_KEY,
+  type Updater,
 } from "./update/updater";
 import {
   getPrivilegedHostsHelperStatus,
@@ -112,22 +113,34 @@ export async function createApp(bootPerformance?: BootPerformance) {
     }
   });
 
-  const locale = await measure("locale-load", createLocale);
-  setBootProgressLocale(locale);
-  reportBootProgress("BOOT_LOADING_LOCAL_SETTINGS", 8);
-  const github = await measure("github-endpoint", createGithubEndpoint);
+  // These settings and service boots are independent. Start them together so
+  // slow process or filesystem startup does not stack their latencies.
+  const localeTask = measure("locale-load", createLocale);
+  const githubTask = measure("github-endpoint", createGithubEndpoint);
   // A failed aria2 start degrades to a download-only outage instead of aborting
   // boot: installed games remain launchable.
-  const aria2 = await measure("aria2-startup", () => startDownloadService());
+  const aria2Task = measure("aria2-startup", () => startDownloadService());
+  const wineBinaryRootTask = measure("wine-binary-root", loadWineBinaryRoot);
+
+  const locale = await localeTask;
+  setBootProgressLocale(locale);
+  reportBootProgress("BOOT_LOADING_LOCAL_SETTINGS", 8);
+  const github = await githubTask;
+  const aria2 = await aria2Task;
   reportBootProgress("BOOT_STARTING_DOWNLOAD_SERVICE", 26);
 
-  const initialUpdateCheck = await measure("launcher-update-check", () =>
+  // The release check consumes its result after the main UI mounts. A slow or
+  // unreachable GitHub endpoint must not keep the launcher behind the splash.
+  const initialUpdateCheck = measure("launcher-update-check", () =>
     createUpdater({ github, aria2, automatic: true })
-  );
+  ).catch(async (error): Promise<Updater> => {
+    await log(`Launcher update check failed before UI mount: ${String(error)}`);
+    return { latest: undefined, errorStatus: undefined } as const;
+  });
   reportBootProgress("BOOT_CHECKING_LAUNCHER_UPDATE", 36);
-  const ignoredVersion = await getKeyOrDefault("ignore_launcher_update", "");
+  const ignoredVersionTask = getKeyOrDefault("ignore_launcher_update", "");
 
-  await measure("wine-binary-root", loadWineBinaryRoot);
+  await wineBinaryRootTask;
   const wineStatus = await measure("wine-environment-check", () =>
     resolveWineStatus(DEFAULT_WINE_DISTRO_TAG)
   );
@@ -195,9 +208,8 @@ export async function createApp(bootPerformance?: BootPerformance) {
   });
 
   let showPromptSignal: ((value: boolean) => void) | undefined;
-  let setPendingUpdateInfoSignal:
-    | ((value: typeof initialUpdateCheck) => void)
-    | undefined;
+  let setPendingUpdateInfoSignal: ((value: Updater) => void) | undefined;
+  let manualUpdateCheckStarted = false;
   const notifyUpdateCheckFailure = async (status?: number) => {
     await locale.alert(
       "CHECK_UPDATE_FAILED",
@@ -208,6 +220,7 @@ export async function createApp(bootPerformance?: BootPerformance) {
   };
 
   const onCheckUpdate = async () => {
+    manualUpdateCheckStarted = true;
     const result = await createUpdater({
       github,
       aria2,
@@ -313,12 +326,11 @@ export async function createApp(bootPerformance?: BootPerformance) {
     const [updaterComponent, setUpdaterComponent] = createSignal<
       (() => JSXElement) | undefined
     >();
-    const [pendingUpdateInfo, setPendingUpdateInfo] =
-      createSignal(initialUpdateCheck);
-    const [showPrompt, setShowPrompt] = createSignal(
-      initialUpdateCheck.latest == false &&
-        ignoredVersion !== initialUpdateCheck.version
-    );
+    const [pendingUpdateInfo, setPendingUpdateInfo] = createSignal<Updater>({
+      latest: true,
+      aheadOfLatest: false,
+    });
+    const [showPrompt, setShowPrompt] = createSignal(false);
     const [showTokenRecovery, setShowTokenRecovery] = createSignal(false);
     const [tokenRecoveryBusy, setTokenRecoveryBusy] = createSignal(false);
     const [tokenRecoveryBusyText, setTokenRecoveryBusyText] = createSignal("");
@@ -499,8 +511,22 @@ export async function createApp(bootPerformance?: BootPerformance) {
             `Hosts Helper startup recovery check failed: ${String(error)}`
           );
         }
-        if (initialUpdateCheck.latest === undefined) {
-          await notifyUpdateCheckFailure(initialUpdateCheck.errorStatus);
+      })();
+      void (async () => {
+        const [updateResult, ignoredVersion] = await Promise.all([
+          initialUpdateCheck,
+          ignoredVersionTask,
+        ]);
+        // A manual check started from the visible launcher owns the update UI;
+        // do not let an older automatic result overwrite it.
+        if (manualUpdateCheckStarted) return;
+        setPendingUpdateInfo(updateResult);
+        setShowPrompt(
+          updateResult.latest == false &&
+            ignoredVersion !== updateResult.version
+        );
+        if (updateResult.latest === undefined) {
+          await notifyUpdateCheckFailure(updateResult.errorStatus);
           return;
         }
         // No newer release available, but a previous (older, buggy) hot update
@@ -508,7 +534,7 @@ export async function createApp(bootPerformance?: BootPerformance) {
         // current version while the bundle/sidecar/manifest are still the old
         // one. Re-apply the current release automatically so the install is
         // repaired in one go.
-        if (initialUpdateCheck.latest && (await isUpdateHalfApplied())) {
+        if (updateResult.latest && (await isUpdateHalfApplied())) {
           const assets = await getReleaseAssetsForVersion(
             github,
             CURRENT_YAAGL_VERSION
