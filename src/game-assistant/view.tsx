@@ -417,16 +417,21 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   }
 
   async function authenticate(rawCookie: string, silent = false) {
-    const cookie = normalizeCookie(rawCookie);
-    const invalid = validateCookie(cookie);
-    if (invalid) {
-      setAuthError(invalid);
+    const normalized = normalizeCookie(rawCookie);
+    if (!normalized) {
+      setAuthError("请先粘贴 Cookie");
       return;
     }
 
     setAuthBusy(true);
     setAuthError("");
     try {
+      const cookie = await client.exchangeLoginTicket(normalized);
+      const invalid = validateCookie(cookie);
+      if (invalid) {
+        setAuthError(invalid);
+        return;
+      }
       const discovered = await client.discoverRoles(cookie);
       if (discovered.length === 0) {
         const account = client.accountId(cookie);
@@ -473,8 +478,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     setSafariBusy(true);
     setAuthError("");
     try {
-      const rawCookie = await openNativeCookieLogin();
-      const cookie = await client.exchangeLoginTicket(rawCookie);
+      const cookie = await openNativeCookieLogin();
       setCookieInput(cookie);
       await authenticate(cookie);
     } catch (error) {
