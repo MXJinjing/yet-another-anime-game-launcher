@@ -17,10 +17,6 @@ import type {
 const TAKUMI_URL = "https://api-takumi.mihoyo.com";
 const RECORD_URL = "https://api-takumi-record.mihoyo.com/game_record/app";
 const CN_DS_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
-// Passport web sessions sign with the web salt; the binding endpoint accepts
-// both profiles, so role discovery retries with this one when the app profile
-// is rejected.
-const CN_DS_SALT_WEB = "6s25p5ox5y14umn1p61aqyyvbvvl3lrt";
 const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
 // The CN app identifiers the record APIs expect when the Cookie comes from
 // the web passport (v2 tokens) instead of the v1 ltoken/stoken pair.
@@ -85,6 +81,16 @@ type RawRole = {
   game_role_id?: string;
   region?: string;
   nickname?: string;
+  level?: number;
+  region_name?: string;
+};
+
+type RawRecordCard = {
+  has_role?: boolean;
+  game_id?: number;
+  game_role_id?: string;
+  nickname?: string;
+  region?: string;
   level?: number;
   region_name?: string;
 };
@@ -452,19 +458,61 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       return roles;
     };
 
+    // The binding endpoint can come back empty for passport web sessions even
+    // when the account owns CN roles. The record-card endpoint is the one the
+    // community tooling (and the 米游社 profile card) reads, so use it as the
+    // final fallback before declaring the account has no roles.
+    const fetchCardRoles = async (): Promise<GameRole[]> => {
+      const uid = accountIdFromCookie(cookie) ?? "";
+      if (!uid) return [];
+      const query = { uid };
+      const envelope = await send<{ list?: RawRecordCard[] }>(cookie, {
+        method: "GET",
+        url: `${RECORD_URL}/card/api/getGameRecordCard${queryString(query)}`,
+        headers: recordHeaders(
+          cookie,
+          generateDs({ salt: CN_DS_SALT, query }),
+          "app"
+        ),
+      });
+      const list =
+        assertOk(envelope, { context: "读取游戏角色卡片" })?.list ?? [];
+      const games: Record<number, { game: AssistantGame; biz: string }> = {
+        2: { game: "genshin", biz: "hk4e_cn" },
+        6: { game: "starrail", biz: "hkrpg_cn" },
+      };
+      return list.flatMap(card => {
+        const entry = games[card.game_id ?? 0];
+        if (!entry || !card.has_role || !card.game_role_id) return [];
+        return [
+          {
+            game: entry.game,
+            gameBiz: entry.biz,
+            uid: String(card.game_role_id),
+            server: card.region ?? "",
+            nickname: card.nickname ?? "未命名",
+            level: asNumber(card.level),
+            regionName: card.region_name,
+            region: card.region,
+          },
+        ];
+      });
+    };
+
     let firstError: unknown;
     let succeeded = false;
-    for (const profile of [
-      { salt: CN_DS_SALT, kind: "app" as const },
-      { salt: CN_DS_SALT_WEB, kind: "web" as const },
-    ]) {
-      try {
-        const roles = await collect(profile.salt, profile.kind);
-        succeeded = true;
-        if (roles.length > 0) return roles;
-      } catch (error) {
-        firstError ??= error;
-      }
+    try {
+      const roles = await collect(CN_DS_SALT, "app");
+      succeeded = true;
+      if (roles.length > 0) return roles;
+    } catch (error) {
+      firstError = error;
+    }
+    try {
+      const cards = await fetchCardRoles();
+      if (cards.length > 0) return cards;
+    } catch (error) {
+      if (!succeeded) firstError ??= error;
     }
     // Nothing found with either signature profile: surface the first error, or
     // an empty list so the UI can explain the account has no CN bindings.

@@ -12,6 +12,8 @@ export type AssistantSettings = {
   selectedStarrail: string;
   lastAutoSignDate: string;
   cookieSavedAt: number;
+  manualGenshinUid: string;
+  manualStarrailUid: string;
 };
 
 export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
@@ -20,6 +22,8 @@ export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
   selectedStarrail: "",
   lastAutoSignDate: "",
   cookieSavedAt: 0,
+  manualGenshinUid: "",
+  manualStarrailUid: "",
 };
 
 export type StoredCookie = {
@@ -50,6 +54,14 @@ export function parseAssistantSettings(raw: string): AssistantSettings {
           : "",
       cookieSavedAt:
         typeof parsed.cookieSavedAt === "number" ? parsed.cookieSavedAt : 0,
+      manualGenshinUid:
+        typeof parsed.manualGenshinUid === "string"
+          ? parsed.manualGenshinUid
+          : "",
+      manualStarrailUid:
+        typeof parsed.manualStarrailUid === "string"
+          ? parsed.manualStarrailUid
+          : "",
     };
   } catch {
     return { ...DEFAULT_ASSISTANT_SETTINGS };
