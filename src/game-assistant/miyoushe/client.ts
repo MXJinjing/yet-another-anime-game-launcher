@@ -1,5 +1,5 @@
 import { build } from "@platform/shell";
-import { accountIdFromCookie, parseCookie, validateCookie } from "./cookie";
+import { accountIdFromCookie, parseCookie, validateRoleCookie } from "./cookie";
 import { generateDs, pythonJson, randomDeviceId } from "./primitives";
 import { attachGenshinScore, attachStarRailScore, property } from "../score";
 import type {
@@ -360,7 +360,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   }
 
   async function discoverRoles(cookie: string): Promise<GameRole[]> {
-    const invalid = validateCookie(cookie);
+    const invalid = validateRoleCookie(cookie);
     if (invalid) throw new MiyousheError(-100, invalid, "cookie");
 
     const fetchPage = async (gameBiz?: string) => {

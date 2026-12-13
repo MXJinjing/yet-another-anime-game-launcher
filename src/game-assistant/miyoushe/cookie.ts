@@ -54,3 +54,18 @@ export function accountIdFromCookie(input: string): string | undefined {
   ];
   return candidates.find(value => /^\d+$/.test(value ?? ""));
 }
+
+/**
+ * The binding endpoint needs an LToken. A Cookie that only has
+ * `cookie_token_v2` can look valid to `validateCookie` but still returns an
+ * empty role list, so report the missing token explicitly.
+ */
+export function validateRoleCookie(input: string): string | undefined {
+  const invalid = validateCookie(input);
+  if (invalid) return invalid;
+  const map = parseCookie(input);
+  if (!map["ltoken_v2"] && !map["ltoken"]) {
+    return "Cookie 里没有 ltoken，无法读取游戏角色。请在米游社登录后复制完整 Cookie，至少包含 ltoken_v2 和 ltmid_v2。";
+  }
+  return undefined;
+}

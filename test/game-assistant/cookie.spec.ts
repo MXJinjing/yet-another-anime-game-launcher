@@ -4,6 +4,7 @@ import {
   normalizeCookie,
   parseCookie,
   validateCookie,
+  validateRoleCookie,
 } from "../../src/game-assistant/miyoushe/cookie";
 
 describe("Miyoushe cookie parsing", () => {
@@ -25,5 +26,15 @@ describe("Miyoushe cookie parsing", () => {
   it("rejects cookies without a login token", () => {
     expect(validateCookie("foo=bar")).toContain("ltoken");
     expect(validateCookie("")).toContain("请先粘贴");
+  });
+
+  it("requires an ltoken for game role discovery", () => {
+    expect(validateCookie("cookie_token_v2=abc; ltuid_v2=123")).toBeUndefined();
+    expect(validateRoleCookie("cookie_token_v2=abc; ltuid_v2=123")).toContain(
+      "没有 ltoken"
+    );
+    expect(
+      validateRoleCookie("ltoken_v2=abc; ltmid_v2=mid; ltuid_v2=123")
+    ).toBeUndefined();
   });
 });
