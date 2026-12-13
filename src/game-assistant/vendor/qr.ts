@@ -140,10 +140,14 @@ export function pickVersion(byteLength) {
 }
 
 /** Build the full sequence of data + EC codewords, interleaved per block. */
+function utf8Bytes(text) {
+  return new TextEncoder().encode(text)
+}
+
 function buildCodewords(text, version) {
   const [ecLength, ...blockSizes] = BLOCKS_M[version]
   const totalData = dataCodewordCount(version)
-  const bytes = Buffer.from(text, 'utf8')
+  const bytes = utf8Bytes(text)
 
   const bits = new Bits()
   bits.push(4, 4) // byte mode
@@ -279,7 +283,7 @@ const maskFn = (mask, row, col) => {
 
 /** Exposed for tests: the data+EC codeword stream for a payload. */
 export function debugCodewords(text, version) {
-  return buildCodewords(String(text), version || pickVersion(Buffer.from(String(text), 'utf8').length))
+  return buildCodewords(String(text), version || pickVersion(utf8Bytes(String(text)).length))
 }
 
 /** Apply a mask to the data region (function patterns keep their values). */
@@ -357,7 +361,7 @@ function penalty(matrix, size) {
  */
 export function encode(text) {
   const value = String(text)
-  const version = pickVersion(Buffer.from(value, 'utf8').length)
+  const version = pickVersion(utf8Bytes(value).length)
   const size = SIZE_OF(version)
   const codewords = buildCodewords(value, version)
 
