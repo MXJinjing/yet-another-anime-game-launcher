@@ -57,7 +57,6 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
             action: #selector(finish)
         )
         button.bezelStyle = .rounded
-        button.keyEquivalent = "\r"
         button.setContentHuggingPriority(.required, for: .horizontal)
 
         bar.addArrangedSubview(hint)
