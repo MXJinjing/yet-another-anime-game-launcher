@@ -8,6 +8,16 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
+type GeetestCaptcha = {
+  appendTo: (element: HTMLElement) => void;
+  onSuccess: (callback: () => void) => void;
+  getValidate: () => {
+    geetest_challenge?: string;
+    geetest_validate?: string;
+    geetest_seccode?: string;
+  } | null;
+};
+
 import type { HoyoConnectGamePost } from "../clients/mhy/launcher-info";
 import { open } from "@platform/neutralino";
 import {
@@ -299,6 +309,9 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   const [authError, setAuthError] = createSignal("");
   const [qrSvg, setQrSvg] = createSignal("");
   const [qrState, setQrState] = createSignal("");
+  const [verifyOpen, setVerifyOpen] = createSignal(false);
+  const [verifyHint, setVerifyHint] = createSignal("");
+  let verifyBox: HTMLDivElement | undefined;
   let qrTimer: ReturnType<typeof setTimeout> | undefined;
   const [cookieInput, setCookieInput] = createSignal("");
   const [showCookie, setShowCookie] = createSignal(false);
@@ -539,6 +552,82 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     } catch (error) {
       setQrState("");
       setAuthError(friendlyError(error));
+    }
+  }
+
+  async function loadGeetestScript(): Promise<boolean> {
+    const w = window as unknown as { initGeetest?: unknown };
+    if (w.initGeetest) return true;
+    return new Promise<boolean>(resolve => {
+      const script = document.createElement("script");
+      script.src = "https://static.geetest.com/static/tools/gt.js";
+      script.async = true;
+      script.onload = () => resolve(Boolean(w.initGeetest));
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+
+  async function handleSecurityVerify() {
+    const current = session();
+    if (!current) return;
+    const path = client.lastRiskPath() || "/genshin/api/character/list";
+    setVerifyHint("正在申请验证任务…");
+    setVerifyOpen(true);
+    try {
+      const task = await client.createVerification(current.cookie, path);
+      setVerifyHint("拖动下面的滑块完成验证");
+      const loaded = await loadGeetestScript();
+      if (!loaded) {
+        setVerifyHint("验证组件加载失败，请检查网络后重试");
+        return;
+      }
+      const initGeetest = (
+        window as unknown as {
+          initGeetest: (
+            options: Record<string, unknown>,
+            callback: (captcha: GeetestCaptcha) => void
+          ) => void;
+        }
+      ).initGeetest;
+      initGeetest(
+        {
+          gt: task.gt,
+          challenge: task.challenge,
+          offline: false,
+          new_captcha: true,
+          product: "bind",
+          width: "300px",
+          lang: "zh-cn",
+        },
+        captcha => {
+          if (verifyBox) captcha.appendTo(verifyBox);
+          captcha.onSuccess(() => {
+            void (async () => {
+              try {
+                const value = captcha.getValidate() || {};
+                const validate = value.geetest_validate ?? "";
+                if (!validate) {
+                  setVerifyHint("滑块结果不完整，请重新验证");
+                  return;
+                }
+                await client.verifyVerification(current.cookie, path, {
+                  challenge: task.challenge,
+                  validate,
+                  seccode: value.geetest_seccode ?? `${validate}|jordan`,
+                });
+                setVerifyOpen(false);
+                setVerifyHint("");
+                notify("ok", "安全验证通过，现在点一下重试就能读数据了");
+              } catch (error) {
+                setVerifyHint(friendlyError(error));
+              }
+            })();
+          });
+        }
+      );
+    } catch (error) {
+      setVerifyHint(friendlyError(error));
     }
   }
 
@@ -1115,6 +1204,15 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             )}
           </For>
         </nav>
+        <div class="ga-verify-bar">
+          <button
+            type="button"
+            class="ga-text-button"
+            onClick={() => void handleSecurityVerify()}
+          >
+            遇到验证码？点这完成安全验证
+          </button>
+        </div>
 
         <Show when={notice()}>
           {current => (
@@ -2092,6 +2190,26 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             </Show>
           </section>
         </Show>
+      </Show>
+
+      <Show when={verifyOpen()}>
+        <div class="ga-verify-overlay">
+          <div class="ga-verify-card">
+            <h3>米游社安全验证</h3>
+            <p>{verifyHint()}</p>
+            <div class="ga-verify-box" ref={element => (verifyBox = element)} />
+            <button
+              type="button"
+              class="ga-text-button"
+              onClick={() => {
+                setVerifyOpen(false);
+                setVerifyHint("");
+              }}
+            >
+              关闭
+            </button>
+          </div>
+        </div>
       </Show>
     </section>
   );

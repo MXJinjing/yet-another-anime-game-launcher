@@ -1709,3 +1709,44 @@
   font-size: 13px;
   color: var(--ga-text-dim, rgba(255, 255, 255, 0.72));
 }
+
+.ga-verify-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 10, 14, 0.72);
+}
+
+.ga-verify-card {
+  width: min(420px, 92vw);
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #161a21;
+  display: grid;
+  gap: 10px;
+  justify-items: stretch;
+}
+
+.ga-verify-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.ga-verify-card p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.ga-verify-box {
+  min-height: 240px;
+}
+
+.ga-verify-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 2px 0;
+}

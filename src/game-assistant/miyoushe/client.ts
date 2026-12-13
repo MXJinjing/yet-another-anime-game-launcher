@@ -558,6 +558,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       .join("; ");
   }
 
+  let lastRiskPathValue = "";
+
   async function send<T>(
     cookie: string,
     request: Omit<HttpRequest, "headers"> & {
@@ -586,6 +588,16 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     if (typeof envelope.retcode !== "number") {
       throw new MiyousheError(-1, "米游社返回了异常数据", "api");
     }
+    if ([1034, 10035, 5003, 10041, 10306].includes(envelope.retcode)) {
+      try {
+        lastRiskPathValue = new URL(request.url).pathname.replace(
+          /^\/game_record\/app/,
+          ""
+        );
+      } catch {
+        lastRiskPathValue = "";
+      }
+    }
     return envelope;
   }
 
@@ -608,10 +620,92 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     );
   }
 
+  // A 1034 means miHoYo wants a geetest challenge solved *for this exact
+  // endpoint path*. Tokens are short-lived and purpose-specific (Snap.Hutao
+  // keeps them per `x-rpc-challenge_path`), so they only live in memory.
+  const challengeTokens = new Map<string, string>();
+
+  function challengePathOf(path: string): string {
+    if (path.startsWith("http")) return path;
+    return `${RECORD_URL}${path}`;
+  }
+
+  function challengeHeadersFor(path: string): Record<string, string> {
+    return {
+      "x-rpc-challenge_game": "2",
+      "x-rpc-challenge_path": challengePathOf(path),
+    };
+  }
+
+  /** Step 1: ask miHoYo for a geetest task for `path`. */
+  async function createVerification(
+    cookie: string,
+    path: string
+  ): Promise<{ gt: string; challenge: string; newCaptcha: boolean }> {
+    const query = { is_high: "true" };
+    const ds = generateDs({ salt: CN_DS_SALT, query });
+    const envelope = await send<{
+      gt?: string;
+      challenge?: string;
+      new_captcha?: number;
+    }>(cookie, {
+      method: "GET",
+      url: `${RECORD_URL}/card/wapi/createVerification${queryString(query)}`,
+      headers: {
+        ...(await recordHeaders(cookie, ds, path)),
+        ...challengeHeadersFor(path),
+      },
+    });
+    const data = assertOk(envelope, { context: "申请安全验证" });
+    const gt = String(data?.gt ?? "");
+    const challenge = String(data?.challenge ?? "");
+    if (!gt || !challenge) {
+      throw new MiyousheError(
+        -1,
+        "米游社没有返回验证参数（gt/challenge 为空）",
+        "risk"
+      );
+    }
+    return { gt, challenge, newCaptcha: data?.new_captcha === 1 };
+  }
+
+  /** Step 3: hand the solved validate back; the reply carries the token. */
+  async function verifyVerification(
+    cookie: string,
+    path: string,
+    payload: { challenge: string; validate: string; seccode?: string }
+  ): Promise<string> {
+    const body = pythonJson(payload);
+    const envelope = await send<{ challenge?: string }>(cookie, {
+      method: "POST",
+      url: `${RECORD_URL}/card/wapi/verifyVerification`,
+      body,
+      headers: {
+        ...(await recordHeaders(
+          cookie,
+          generateDs({ salt: CN_DS_SALT, body: payload }),
+          path
+        )),
+        ...challengeHeadersFor(path),
+      },
+    });
+    const data = assertOk(envelope, { context: "提交安全验证" });
+    const token = String(data?.challenge ?? "");
+    if (!token) {
+      throw new MiyousheError(
+        -1,
+        "验证已提交，但没有拿到 x-rpc-challenge",
+        "risk"
+      );
+    }
+    challengeTokens.set(challengePathOf(path), token);
+    return token;
+  }
+
   async function recordHeaders(
     cookie: string,
     ds: string,
-    base: string = RECORD_URL
+    path = ""
   ): Promise<Record<string, string>> {
     const fp = await ensureDeviceFp();
     const headers: Record<string, string> = {
@@ -630,6 +724,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       Accept: "application/json",
     };
     if (fp) headers["x-rpc-device_fp"] = fp;
+    const token = challengeTokens.get(challengePathOf(path));
+    if (token) headers["x-rpc-challenge"] = token;
     return headers;
   }
 
@@ -671,11 +767,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
           url: `${TAKUMI_URL}/binding/api/getUserGameRolesByCookie${queryString(
             query ?? {}
           )}`,
-          headers: await recordHeaders(
-            cookie,
-            generateDs({ salt, query }),
-            TAKUMI_URL
-          ),
+          headers: await recordHeaders(cookie, generateDs({ salt, query })),
         });
         return assertOk(envelope, { context: "读取账号角色" })?.list ?? [];
       };
@@ -737,7 +829,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
         headers: await recordHeaders(
           cookie,
           generateDs({ salt: CN_DS_SALT, query }),
-          "app"
+          "/card/wapi/getGameRecordCard"
         ),
       });
       const list =
@@ -797,7 +889,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
         generateDs({
           salt: CN_DS_SALT,
           body: { role_id: role.uid, server: role.server },
-        })
+        }),
+        "/genshin/api/character/list"
       ),
     });
     const listData = assertOk(listEnvelope, { context: "读取原神角色列表" });
@@ -817,7 +910,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       body: pythonJson(body),
       headers: await recordHeaders(
         cookie,
-        generateDs({ salt: CN_DS_SALT, body })
+        generateDs({ salt: CN_DS_SALT, body }),
+        "/genshin/api/character/detail"
       ),
     });
     const detail = assertOk(detailEnvelope, {
@@ -930,7 +1024,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       body: pythonJson(body),
       headers: await recordHeaders(
         cookie,
-        generateDs({ salt: CN_DS_SALT, body })
+        generateDs({ salt: CN_DS_SALT, body }),
+        "/hkrpg/api/avatar/info"
       ),
     });
     const data = assertOk(envelope, { context: "读取星穹铁道角色" });
@@ -1011,7 +1106,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       url: `${RECORD_URL}/genshin/api/dailyNote${queryString(query)}`,
       headers: await recordHeaders(
         cookie,
-        generateDs({ salt: CN_DS_SALT, query })
+        generateDs({ salt: CN_DS_SALT, query }),
+        "/genshin/api/dailyNote"
       ),
     });
     const data = assertOk(envelope, { context: "读取原神实时便笺" });
@@ -1039,7 +1135,8 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       url: `${RECORD_URL}/hkrpg/api/note${queryString(query)}`,
       headers: await recordHeaders(
         cookie,
-        generateDs({ salt: CN_DS_SALT, query })
+        generateDs({ salt: CN_DS_SALT, query }),
+        "/hkrpg/api/note"
       ),
     });
     const data = assertOk(envelope, { context: "读取星穹铁道实时便笺" });
@@ -1218,6 +1315,9 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   }
 
   return {
+    createVerification,
+    verifyVerification,
+    lastRiskPath: () => lastRiskPathValue,
     createQrLogin,
     queryQrLogin,
     qrSvg: (url: string) => toSvg(url, { scale: 6, margin: 2 }),
