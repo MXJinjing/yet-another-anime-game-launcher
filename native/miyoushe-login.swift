@@ -135,6 +135,26 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
         request.setValue("gzip, deflate, br", forHTTPHeaderField: "Accept-Encoding")
         webView.load(request)
         log("load \(loginURL)")
+        startCookiePolling()
+    }
+
+    private func startCookiePolling() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, !self.finished else { return }
+            let store = self.webView.configuration.websiteDataStore
+            store.httpCookieStore.getAllCookies { [weak self] cookies in
+                guard let self, !self.finished else { return }
+                let names = Set(cookies.map(\.name))
+                if names.contains("login_ticket")
+                    || names.contains("ltoken_v2")
+                    || names.contains("ltoken") {
+                    self.log("auto detected \(names.sorted())")
+                    self.finish()
+                    return
+                }
+                self.startCookiePolling()
+            }
+        }
     }
 
     @objc private func finish() {
