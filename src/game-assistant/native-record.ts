@@ -1,4 +1,9 @@
 import { build } from "@platform/shell";
+import {
+  offSpawnedProcess,
+  onSpawnedProcess,
+  spawnProcess,
+} from "../platform/neutralino";
 import type { HttpClient, HttpRequest } from "./miyoushe/client";
 
 /**
@@ -140,6 +145,52 @@ export type NativeCaptchaResult = {
   error?: string;
 };
 
+function parseCaptchaPayload(text: string): NativeCaptchaResult | null {
+  const output = text.trim();
+  if (!output) return null;
+  try {
+    return JSON.parse(output) as NativeCaptchaResult;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs the captcha helper without blocking the launcher.
+ *
+ * `execCommand` only resolves once the child exits, so the modal would freeze
+ * for as long as the slider window stays open. spawnProcess streams stdout as
+ * events instead and we settle on the exit event.
+ */
+async function spawnCaptcha(command: string): Promise<NativeCaptchaResult> {
+  const { id } = await spawnProcess(command);
+  return new Promise<NativeCaptchaResult>(resolve => {
+    let buffer = "";
+    let settled = false;
+    const finish = (value: NativeCaptchaResult) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      void offSpawnedProcess(handler);
+      resolve(value);
+    };
+    const handler: Neutralino.events.Handler<Neutralino.os.SpawnProcessResult> =
+      event => {
+        const detail = event?.detail;
+        if (!detail || detail.id !== id) return;
+        if (detail.action === "stdOut" && detail.data) buffer += detail.data;
+        if (detail.action === "exit") {
+          finish(parseCaptchaPayload(buffer) ?? { error: "no-output" });
+        }
+      };
+    const timer = window.setTimeout(
+      () => finish({ error: "timeout" }),
+      260_000
+    );
+    void onSpawnedProcess(handler);
+  });
+}
+
 /** Shows the Geetest widget in a WKWebView helper and returns its payload. */
 export async function nativeCaptcha(
   gt: string,
@@ -148,15 +199,13 @@ export async function nativeCaptcha(
   if (!(await nativeCaptchaAvailable())) return null;
   const { resolveSidecarPath } = await import("../platform/neutralino/sidecar");
   const binary = await resolveSidecarPath("yaaglm-record");
-  const result = await Neutralino.os.execCommand(
-    build([binary, "--captcha", gt, challenge]),
-    {}
-  );
-  const output = String(result.stdOut ?? "").trim();
-  if (!output) return null;
   try {
-    return JSON.parse(output) as NativeCaptchaResult;
+    return await spawnCaptcha(build(["exec", binary, "--captcha", gt, challenge]));
   } catch {
-    return null;
+    const result = await Neutralino.os.execCommand(
+      build([binary, "--captcha", gt, challenge]),
+      {}
+    );
+    return parseCaptchaPayload(String(result.stdOut ?? ""));
   }
 }
