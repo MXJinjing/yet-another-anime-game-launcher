@@ -176,17 +176,62 @@ async function ensureDeviceFp(): Promise<string> {
     app_name: "bbs_cn",
     ext_fields: deviceFpExtensions(),
   });
+  const url = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
+  // The body is long JSON full of quotes and backslashes; handing it to the
+  // shell inline makes curl exit non-zero, so write it to a temp file and let
+  // curl read it with --data-binary.
+  let bodyPath = "";
   try {
-    const text = await curlHttp({
-      method: "POST",
-      url: "https://public-data-api.mihoyo.com/device-fp/api/getFp",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json; charset=utf-8",
-        "User-Agent": CN_BBS_UA,
-      },
-      body,
-    });
+    const temp = await Neutralino.os.getPath("cache");
+    bodyPath = `${temp}/yaaglm-device-fp.json`;
+    await Neutralino.filesystem.writeFile(bodyPath, body);
+  } catch {
+    bodyPath = "";
+  }
+
+  const segments: string[] = [
+    "curl",
+    "-sS",
+    "--compressed",
+    "--max-time",
+    "20",
+    "--connect-timeout",
+    "8",
+    "-X",
+    "POST",
+    "-H",
+    "Accept: application/json",
+    "-H",
+    "Content-Type: application/json; charset=utf-8",
+    "-H",
+    `User-Agent: ${CN_BBS_UA}`,
+  ];
+  if (bodyPath) {
+    segments.push("--data-binary", `@${bodyPath}`);
+  } else {
+    segments.push("--data-raw", body);
+  }
+  segments.push(url);
+
+  try {
+    const result = await Neutralino.os.execCommand(build(segments), {});
+    if (result.exitCode !== 0) {
+      pushDiag({
+        time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        path: "device-fp/getFp",
+        method: "POST",
+        appVersion: "-",
+        clientType: "-",
+        retcode: `curl-${result.exitCode}`,
+        message:
+          String(result.stdErr ?? "")
+            .trim()
+            .slice(0, 180) || "curl 执行失败",
+        dataHead: bodyPath,
+      });
+      return "";
+    }
+    const text = String(result.stdOut ?? "").trim();
     const json = JSON.parse(text) as {
       retcode?: number;
       message?: string;
