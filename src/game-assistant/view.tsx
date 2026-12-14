@@ -298,6 +298,25 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   const [authBusy, setAuthBusy] = createSignal(false);
   const [safariBusy, setSafariBusy] = createSignal(false);
   const [authError, setAuthError] = createSignal("");
+  const [verifyOpen, setVerifyOpen] = createSignal(false);
+  const [verifyHint, setVerifyHint] = createSignal("");
+  const [verifyReady, setVerifyReady] = createSignal(false);
+  const [verifyManual, setVerifyManual] = createSignal(false);
+  let verifyBox: HTMLDivElement | undefined;
+  let verifyTask:
+    | { gt: string; challenge: string; newCaptcha: boolean }
+    | undefined;
+  let verifyPath = "";
+  let captchaInstance:
+    | {
+        appendTo?: (el: HTMLElement) => void;
+        verify?: () => void;
+        showCaptcha?: () => void;
+        onSuccess: (cb: () => void) => void;
+        onError?: (cb: () => void) => void;
+        getValidate: () => Record<string, string> | null;
+      }
+    | undefined;
   const [cookieInput, setCookieInput] = createSignal("");
   const [showCookie, setShowCookie] = createSignal(false);
   const [session, setSession] = createSignal<AuthSession>();
@@ -486,6 +505,121 @@ export function GameAssistantView(props: GameAssistantViewProps) {
 
   async function handleLogin() {
     await authenticate(cookieInput());
+  }
+
+  async function loadGeetestScript(): Promise<boolean> {
+    const w = window as unknown as { initGeetest?: unknown };
+    if (w.initGeetest) return true;
+    return new Promise<boolean>(resolve => {
+      const script = document.createElement("script");
+      script.src = "https://static.geetest.com/static/js/gt.0.4.9.js";
+      script.async = true;
+      script.onload = () => resolve(Boolean(w.initGeetest));
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+
+  function submitCaptcha(captcha: NonNullable<typeof captchaInstance>) {
+    const current = session();
+    if (!current) return;
+    const value = captcha.getValidate() || {};
+    const validate = value.geetest_validate ?? "";
+    if (!validate) {
+      setVerifyHint("滑块结果不完整，请重新拖动一次");
+      return;
+    }
+    void (async () => {
+      const shapes: Array<Record<string, unknown>> = [
+        { challenge: verifyTask?.challenge ?? "", validate },
+        {
+          challenge: verifyTask?.challenge ?? "",
+          validate,
+          seccode: value.geetest_seccode ?? `${validate}|jordan`,
+        },
+      ];
+      let last = "";
+      for (const shape of shapes) {
+        try {
+          await client.verifyVerificationRaw(current.cookie, verifyPath, shape);
+          setVerifyOpen(false);
+          setVerifyHint("");
+          notify("ok", "安全验证通过，现在点卡片上的“重试”即可");
+          return;
+        } catch (error) {
+          last = friendlyError(error);
+        }
+      }
+      setVerifyHint(`验证未通过：${last}`);
+    })();
+  }
+
+  async function openVerify() {
+    const current = session();
+    if (!current) return;
+    verifyPath = client.lastRiskPath() || "/genshin/api/character/list";
+    setVerifyOpen(true);
+    setVerifyReady(false);
+    setVerifyManual(false);
+    verifyTask = undefined;
+    captchaInstance = undefined;
+    verifyBox?.replaceChildren();
+    setVerifyHint("正在向米游社申请验证任务…");
+    try {
+      verifyTask = await client.createVerification(current.cookie, verifyPath);
+      setVerifyReady(true);
+      setVerifyHint("任务已就绪。点下面的“点击开始验证”，拖动滑块即可。");
+    } catch (error) {
+      setVerifyHint(friendlyError(error));
+    }
+  }
+
+  async function startVerify() {
+    if (!verifyTask || !verifyBox) return;
+    setVerifyHint("正在加载极验控件…");
+    const loaded = await loadGeetestScript();
+    if (!loaded) {
+      setVerifyHint("极验控件加载失败，请检查网络后重试");
+      return;
+    }
+    const initGeetest = (
+      window as unknown as {
+        initGeetest: (
+          options: Record<string, unknown>,
+          callback: (captcha: NonNullable<typeof captchaInstance>) => void
+        ) => void;
+      }
+    ).initGeetest;
+    try {
+      initGeetest(
+        {
+          gt: verifyTask.gt,
+          challenge: verifyTask.challenge,
+          new_captcha: verifyTask.newCaptcha,
+          product: "popup",
+          https: true,
+          lang: "zh-cn",
+          nativeButton: { width: "100%", height: "50px" },
+        },
+        captcha => {
+          captchaInstance = captcha;
+          captcha.appendTo?.(verifyBox as HTMLDivElement);
+          captcha.onSuccess(() => submitCaptcha(captcha));
+          captcha.onError?.(() => {
+            setVerifyHint("极验控件报错，点“换一种方式”试试");
+            setVerifyManual(true);
+          });
+          setTimeout(() => {
+            const painted = (verifyBox?.childElementCount ?? 0) > 0;
+            if (!painted) setVerifyManual(true);
+            else setVerifyHint("请点击滑块按钮完成验证");
+          }, 1200);
+        }
+      );
+    } catch {
+      setVerifyHint("极验控件初始化失败，点“换一种方式”试试");
+      setVerifyManual(true);
+    }
   }
 
   async function handleNativeLogin() {
@@ -1060,6 +1194,16 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             )}
           </For>
         </nav>
+
+        <div class="ga-verify-bar">
+          <button
+            type="button"
+            class="ga-text-button"
+            onClick={() => void openVerify()}
+          >
+            遇到验证码？点这完成验证
+          </button>
+        </div>
 
         <Show when={notice()}>
           {current => (
@@ -2037,6 +2181,51 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             </Show>
           </section>
         </Show>
+      </Show>
+
+      <Show when={verifyOpen()}>
+        <div class="ga-verify-overlay">
+          <div class="ga-verify-card">
+            <h3>米游社安全验证</h3>
+            <p>{verifyHint()}</p>
+            <div class="ga-verify-box" ref={el => (verifyBox = el)} />
+            <Show when={verifyReady()}>
+              <button
+                type="button"
+                class="ga-button ga-button-primary"
+                onClick={() => void startVerify()}
+              >
+                点击开始验证
+              </button>
+            </Show>
+            <Show when={verifyManual() && captchaInstance}>
+              <button
+                type="button"
+                class="ga-text-button"
+                onClick={() => {
+                  try {
+                    captchaInstance?.showCaptcha?.();
+                    captchaInstance?.verify?.();
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                换一种方式唤起滑块
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="ga-text-button"
+              onClick={() => {
+                setVerifyOpen(false);
+                setVerifyHint("");
+              }}
+            >
+              关闭
+            </button>
+          </div>
+        </div>
       </Show>
     </section>
   );

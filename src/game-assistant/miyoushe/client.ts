@@ -444,6 +444,8 @@ export function currentDeviceId(): string {
 }
 
 export function createMiyousheClient(http: HttpClient = curlHttp) {
+  let lastRiskPathValue = "";
+
   async function send<T>(
     cookie: string,
     request: Omit<HttpRequest, "headers"> & {
@@ -472,6 +474,16 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     if (typeof envelope.retcode !== "number") {
       throw new MiyousheError(-1, "米游社返回了异常数据", "api");
     }
+    if ([1034, 10035, 5003, 10041, 10306].includes(envelope.retcode)) {
+      try {
+        lastRiskPathValue = new URL(request.url).pathname.replace(
+          /^\/game_record\/app/,
+          ""
+        );
+      } catch {
+        lastRiskPathValue = "";
+      }
+    }
     return envelope;
   }
 
@@ -494,28 +506,114 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     );
   }
 
+  const challengeTokens = new Map<string, string>();
+
+  function challengePathOf(path: string): string {
+    if (path.startsWith("http")) return path;
+    return `${RECORD_URL}${path}`;
+  }
+
+  function challengeHeadersFor(path: string): Record<string, string> {
+    return {
+      "x-rpc-challenge_game": "2",
+      "x-rpc-challenge_path": challengePathOf(path),
+    };
+  }
+
+  /** Step 1: ask miHoYo for a geetest task for `path`. */
+  async function createVerification(
+    cookie: string,
+    path: string
+  ): Promise<{ gt: string; challenge: string; newCaptcha: boolean }> {
+    const query = { is_high: "true" };
+    const ds = generateDs({ salt: CN_DS_SALT, query });
+    const envelope = await send<{
+      gt?: string;
+      challenge?: string;
+      new_captcha?: number;
+    }>(cookie, {
+      method: "GET",
+      url: `${RECORD_URL}/card/wapi/createVerification${queryString(query)}`,
+      headers: {
+        ...(await recordHeaders(cookie, ds, path)),
+        ...challengeHeadersFor(path),
+      },
+    });
+    const data = assertOk(envelope, { context: "申请安全验证" });
+    const gt = String(data?.gt ?? "");
+    const challenge = String(data?.challenge ?? "");
+    if (!gt || !challenge) {
+      throw new MiyousheError(
+        -1,
+        "米游社没有返回验证参数（gt/challenge 为空）",
+        "risk"
+      );
+    }
+    return { gt, challenge, newCaptcha: data?.new_captcha === 1 };
+  }
+
+  /** Step 3: hand the solved validate back; the reply carries the token. */
+  async function verifyVerificationRaw(
+    cookie: string,
+    path: string,
+    payload: Record<string, unknown>
+  ): Promise<string> {
+    const body = pythonJson(payload);
+    const envelope = await send<{ challenge?: string }>(cookie, {
+      method: "POST",
+      url: `${RECORD_URL}/card/wapi/verifyVerification`,
+      body,
+      headers: {
+        ...(await recordHeaders(
+          cookie,
+          generateDs({ salt: CN_DS_SALT, body: payload as never }),
+          path
+        )),
+        ...challengeHeadersFor(path),
+      },
+    });
+    const data = assertOk(envelope, { context: "提交安全验证" });
+    const token = String(data?.challenge ?? "");
+    if (!token) {
+      throw new MiyousheError(
+        -1,
+        "验证已提交，但没有拿到 x-rpc-challenge",
+        "risk"
+      );
+    }
+    challengeTokens.set(challengePathOf(path), token);
+    return token;
+  }
+
+  async function verifyVerification(
+    cookie: string,
+    path: string,
+    payload: { challenge: string; validate: string; seccode?: string }
+  ): Promise<string> {
+    return verifyVerificationRaw(cookie, path, { ...payload });
+  }
+
   async function recordHeaders(
     cookie: string,
     ds: string,
     path = ""
   ): Promise<Record<string, string>> {
-    const fp = await ensureDeviceFp();
+    // Exactly the header set seriaati/genshin.py sends for CN game-record
+    // calls: browser UA, client_type 5, app_version 2.11.1 (the version the
+    // xV8v4Qu salt belongs to). Device fingerprints and newer app versions
+    // mismatch that salt and are the usual cause of retcode 1034.
     const headers: Record<string, string> = {
       Cookie: cookie,
       DS: ds,
-      "x-rpc-app_version": RECORD_APP_VERSION,
+      "x-rpc-app_version": "2.11.1",
       "x-rpc-client_type": "5",
-      "x-rpc-device_id": currentDeviceId(),
-      "x-rpc-sys_version": "12",
-      "x-rpc-channel": "miyousheluodi",
       "x-rpc-language": "zh-cn",
-      "x-requested-with": "com.mihoyo.hyperion",
-      Origin: "https://webstatic.mihoyo.com",
-      Referer: "https://webstatic.mihoyo.com/",
-      "User-Agent": webviewUserAgent(RECORD_APP_VERSION),
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36",
       Accept: "application/json",
     };
-    if (fp) headers["x-rpc-device_fp"] = fp;
+    const token = challengeTokens.get(challengePathOf(path));
+    if (token) headers["x-rpc-challenge"] = token;
     return headers;
   }
 
@@ -1141,6 +1239,10 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   }
 
   return {
+    createVerification,
+    verifyVerification,
+    verifyVerificationRaw,
+    lastRiskPath: () => lastRiskPathValue,
     discoverRoles,
     getGenshinCharacters,
     getStarRailCharacters,
