@@ -127,23 +127,40 @@ export function pythonJson(value: unknown): string {
 
 export type DsParams = {
   body?: unknown;
+  /** Exact request body, when it must be signed byte for byte. */
+  bodyText?: string;
   query?: Record<string, string | number | undefined>;
   salt: string;
   now?: number;
   random?: number;
+  /** Alphanumeric nonce, for the passport salt that signs with letters. */
+  randomText?: string;
 };
 
 /** Generate the CN `DS` header value. */
+/** Lowercase alphanumeric nonce, the alphabet the BBS client signs with. */
+export function randomAlnum(length: number): string {
+  const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
+  let value = "";
+  for (let index = 0; index < length; index += 1) {
+    value += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return value;
+}
+
 export function generateDs({
   body,
+  bodyText: exactBody,
   query,
   salt,
   now = Date.now(),
   random,
+  randomText,
 }: DsParams): string {
   const timestamp = Math.floor(now / 1000);
-  const nonce = random ?? Math.floor(Math.random() * 100000) + 100001;
-  const bodyText = body ? pythonJson(body) : "";
+  const nonce =
+    randomText ?? random ?? Math.floor(Math.random() * 100000) + 100001;
+  const bodyText = exactBody ?? (body ? pythonJson(body) : "");
   const queryText = query
     ? Object.entries(query)
         .filter((entry): entry is [string, string | number] => {

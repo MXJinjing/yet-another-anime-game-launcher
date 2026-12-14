@@ -3,6 +3,7 @@ import { accountIdFromCookie, parseCookie, validateRoleCookie } from "./cookie";
 import {
   generateDs,
   generateDs1,
+  randomAlnum,
   pythonJson,
   randomDeviceId,
   randomHex,
@@ -29,8 +30,11 @@ const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
 // the web passport (v2 tokens) instead of the v1 ltoken/stoken pair.
 const CN_APP_ID = "bll8iq97cem8";
 const CN_APP_CHANNEL = "miyousheluodi";
-const RECORD_APP_VERSION = "2.40.1";
+const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
+// nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
+const CN_BBS_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -52,73 +56,179 @@ function webviewUserAgent(appVersion: string) {
   );
 }
 
-function fingerprintExtensions() {
-  const id = currentDeviceId().toUpperCase();
-  return {
-    proxyStatus: "0",
-    accelerometer: "-0.159515x-0.830887x-0.682495",
-    ramCapacity: "3746",
-    IDFV: id,
-    gyroscope: "-0.191951x-0.112927x0.632637",
-    isJailBreak: "0",
-    model: "iPhone12,5",
-    ramRemain: "115",
-    chargeStatus: "1",
-    networkType: "WIFI",
-    vendor: "--",
-    osVersion: "17.0.2",
-    batteryStatus: "50",
-    screenSize: "414x896",
-    cpuCores: "6",
-    appMemory: "55",
-    romCapacity: "488153",
-    romRemain: "157348",
-    cpuType: "CPU_TYPE_ARM64",
-    magnetometer: "-84.426331x-89.708435x-37.117889",
-  };
-}
-
 let deviceFpCache = "";
 let deviceFpAt = 0;
-const DEVICE_FP_TTL = 7 * 24 * 60 * 60 * 1000;
+const DEVICE_FP_TTL = 30 * 24 * 60 * 60 * 1000;
+const DEVICE_FP_KEY = "yaaglm.ga.device_fp.v1";
 
-/** Mint (or reuse) the `x-rpc-device_fp` the record endpoints expect. */
+function readStoredFp(): string {
+  try {
+    return localStorage.getItem(DEVICE_FP_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function storeFp(value: string) {
+  try {
+    localStorage.setItem(DEVICE_FP_KEY, value);
+  } catch {
+    /* storage unavailable, keep it in memory */
+  }
+}
+
+function randomUpper(length: number): string {
+  const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  let value = "";
+  for (let index = 0; index < length; index += 1) {
+    value += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return value;
+}
+
+/** The Android build the BBS client reports, key-sorted like Swift's JSON. */
+function deviceFpExtensions(): string {
+  const deviceName = randomUpper(12);
+  const productName = randomUpper(6);
+  const fields: Record<string, string | number> = {
+    proxyStatus: 0,
+    isRoot: 0,
+    romCapacity: "512",
+    deviceName,
+    productName,
+    romRemain: "512",
+    hostname: "android-device",
+    screenSize: "1440x2905",
+    isTablet: 0,
+    aaid: "",
+    model: deviceName,
+    brand: "XiaoMi",
+    hardware: "qcom",
+    deviceType: "OP5913L1",
+    devId: "REL",
+    serialNumber: "unknown",
+    sdCapacity: 512215,
+    buildTime: "1693626947000",
+    buildUser: "android-build",
+    simState: 5,
+    ramRemain: "239814",
+    appUpdateTimeDiff: 1702604034482,
+    deviceInfo: `XiaoMi\/${productName}\/OP5913L1:13\/SKQ1.221119.001\/release:user\/release-keys`,
+    vaid: "",
+    buildType: "user",
+    sdkVersion: "34",
+    ui_mode: "UI_MODE_TYPE_NORMAL",
+    isMockLocation: 0,
+    cpuType: "arm64-v8a",
+    isAirMode: 0,
+    ringMode: 2,
+    chargeStatus: 1,
+    manufacturer: "XiaoMi",
+    emulatorStatus: 0,
+    appMemory: "512",
+    osVersion: "14",
+    vendor: "unknown",
+    accelerometer: "1.4883357x7.1712894x6.2847486",
+    sdRemain: 239600,
+    buildTags: "release-keys",
+    packageName: "com.mihoyo.hyperion",
+    networkType: "WiFi",
+    oaid: "",
+    debugStatus: 1,
+    ramCapacity: "469679",
+    magnetometer: "20.081251x-27.487501x2.1937501",
+    display: `${productName}_13.1.0.181(CN01)`,
+    appInstallTimeDiff: 1688455751496,
+    packageVersion: "2.20.1",
+    gyroscope: "0.030226856x0.014647375x0.010652636",
+    batteryStatus: 100,
+    hasKeyboard: 0,
+    board: "taro",
+  };
+  const sorted: Record<string, string | number> = {};
+  for (const key of Object.keys(fields).sort()) sorted[key] = fields[key];
+  return JSON.stringify(sorted);
+}
+
+/**
+ * Mint (or reuse) the `x-rpc-device_fp` the record endpoints expect. Copied
+ * from paimon-toolbox: platform 2, one stable bbs_device_id, a 13-char seed on
+ * first run, and the answer persisted so every launch looks like one device.
+ */
 async function ensureDeviceFp(): Promise<string> {
   if (deviceFpCache && Date.now() - deviceFpAt < DEVICE_FP_TTL) {
     return deviceFpCache;
   }
-  const deviceId = currentDeviceId();
+  const stored = readStoredFp();
+  if (stored) {
+    deviceFpCache = stored;
+    deviceFpAt = Date.now();
+    return stored;
+  }
+  const seed = randomHex(13);
   const body = JSON.stringify({
-    device_id: deviceId.toUpperCase(),
+    device_id: randomHex(16),
+    bbs_device_id: currentDeviceId(),
     seed_id: randomUuid(),
-    platform: "1",
     seed_time: String(Date.now()),
-    ext_fields: JSON.stringify(fingerprintExtensions()),
+    platform: "2",
+    device_fp: seed,
     app_name: "bbs_cn",
-    device_fp: "38d7ee834d1e9",
+    ext_fields: deviceFpExtensions(),
   });
   try {
     const res = await curlHttpRaw({
       method: "POST",
       url: "https://public-data-api.mihoyo.com/device-fp/api/getFp",
       headers: {
-        "Content-Type": "application/json",
-        "User-Agent": webviewUserAgent(RECORD_APP_VERSION),
-        Origin: "https://webstatic.mihoyo.com",
-        Referer: "https://webstatic.mihoyo.com",
+        Accept: "application/json",
+        "Content-Type": "application/json; charset=utf-8",
+        "User-Agent": CN_BBS_UA,
       },
       body,
     });
     const json = JSON.parse(res.body) as { data?: { device_fp?: string } };
-    const fp = json.data?.device_fp ?? "";
+    const fp = String(json.data?.device_fp ?? "").trim();
     if (fp) {
       deviceFpCache = fp;
       deviceFpAt = Date.now();
+      storeFp(fp);
     }
     return fp;
   } catch {
     return "";
   }
+}
+
+/** The `Cookie` the record APIs take, exactly as paimon-toolbox builds it. */
+function recordCookieHeader(cookie: string): string {
+  const map = parseCookie(cookie);
+  const stuid =
+    map["account_id_v2"] ||
+    map["ltuid_v2"] ||
+    map["stuid"] ||
+    map["account_id"] ||
+    map["ltuid"] ||
+    "";
+  const mid = map["account_mid_v2"] || map["ltmid_v2"] || map["mid"] || "";
+  const cookieToken = map["cookie_token_v2"] || map["cookie_token"] || "";
+  const ltoken = map["ltoken_v2"] || map["ltoken"] || "";
+  const values: string[] = [];
+  if (cookieToken) {
+    values.push(
+      map["cookie_token_v2"]
+        ? `account_id_v2=${stuid};account_mid_v2=${mid};cookie_token_v2=${cookieToken}`
+        : `account_id=${stuid};cookie_token=${cookieToken}`
+    );
+  }
+  if (ltoken) {
+    values.push(
+      map["ltoken_v2"]
+        ? `ltuid_v2=${stuid};ltmid_v2=${mid};ltoken_v2=${ltoken}`
+        : `ltuid=${stuid};ltoken=${ltoken}`
+    );
+  }
+  return values.length > 0 ? values.join(";") : cookie;
 }
 
 const ACT_IDS: Record<AssistantGame, string> = {
@@ -433,6 +543,32 @@ export const curlHttpRaw = async (
 
 export type MiyousheClient = ReturnType<typeof createMiyousheClient>;
 
+export type DiagEntry = {
+  time: string;
+  path: string;
+  method: string;
+  appVersion: string;
+  clientType: string;
+  retcode: number | string;
+  message: string;
+  dataHead: string;
+};
+
+const diagLog: DiagEntry[] = [];
+
+export function getDiagnostics(): DiagEntry[] {
+  return diagLog.slice();
+}
+
+export function clearDiagnostics() {
+  diagLog.length = 0;
+}
+
+function pushDiag(entry: DiagEntry) {
+  diagLog.push(entry);
+  if (diagLog.length > 40) diagLog.shift();
+}
+
 let stableDeviceId = "";
 
 export function setDeviceId(value: string) {
@@ -460,20 +596,55 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
         ...(request.body !== undefined
           ? { "Content-Type": "application/json" }
           : {}),
-        ...request.headers,
-        Cookie: cookie,
+        ...(request.headers ?? {}),
+        ...(request.headers?.Cookie !== undefined ? {} : { Cookie: cookie }),
       },
     });
+
+    let path = request.url;
+    try {
+      const parsed = new URL(request.url);
+      path = parsed.pathname.replace(/^\/game_record\/app/, "") + parsed.search;
+    } catch {
+      /* keep raw url */
+    }
+    const baseDiag = {
+      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      path,
+      method: request.method,
+      appVersion: request.headers?.["x-rpc-app_version"] ?? "-",
+      clientType: request.headers?.["x-rpc-client_type"] ?? "-",
+    };
 
     let envelope: ApiEnvelope<T>;
     try {
       envelope = JSON.parse(text) as ApiEnvelope<T>;
     } catch {
+      pushDiag({
+        ...baseDiag,
+        retcode: "non-json",
+        message: "响应不是 JSON（可能是验证码页面或空响应）",
+        dataHead: text.slice(0, 180),
+      });
       throw new MiyousheError(-1, "米游社返回了无法解析的数据", "api");
     }
     if (typeof envelope.retcode !== "number") {
+      pushDiag({
+        ...baseDiag,
+        retcode: "no-retcode",
+        message: "响应里没有 retcode",
+        dataHead: text.slice(0, 180),
+      });
       throw new MiyousheError(-1, "米游社返回了异常数据", "api");
     }
+    pushDiag({
+      ...baseDiag,
+      retcode: envelope.retcode,
+      message: envelope.message ?? "",
+      dataHead: envelope.data
+        ? JSON.stringify(envelope.data).slice(0, 220)
+        : "",
+    });
     if ([1034, 10035, 5003, 10041, 10306].includes(envelope.retcode)) {
       try {
         lastRiskPathValue = new URL(request.url).pathname.replace(
@@ -593,28 +764,65 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     return verifyVerificationRaw(cookie, path, { ...payload });
   }
 
+  /** The record API header set paimon-toolbox sends for CN. */
   async function recordHeaders(
     cookie: string,
     ds: string,
     path = ""
   ): Promise<Record<string, string>> {
-    // Exactly the header set seriaati/genshin.py sends for CN game-record
-    // calls: browser UA, client_type 5, app_version 2.11.1 (the version the
-    // xV8v4Qu salt belongs to). Device fingerprints and newer app versions
-    // mismatch that salt and are the usual cause of retcode 1034.
     const headers: Record<string, string> = {
-      Cookie: cookie,
-      DS: ds,
-      "x-rpc-app_version": "2.11.1",
-      "x-rpc-client_type": "5",
-      "x-rpc-language": "zh-cn",
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36",
       Accept: "application/json",
+      "Content-Type": "application/json; charset=utf-8",
+      Cookie: recordCookieHeader(cookie),
+      DS: ds,
+      "User-Agent": CN_BBS_UA,
+      "x-rpc-app_version": RECORD_APP_VERSION,
+      "x-rpc-client_type": "5",
+      "x-rpc-device_id": currentDeviceId(),
+      Referer: "https://webstatic.mihoyo.com",
     };
+    const fp = await ensureDeviceFp();
+    if (fp) headers["x-rpc-device_fp"] = fp;
     const token = challengeTokens.get(challengePathOf(path));
     if (token) headers["x-rpc-challenge"] = token;
     return headers;
+  }
+
+  async function recordRequest<T>(
+    cookie: string,
+    request: { method: "GET" | "POST"; url: string; body?: string },
+    path: string,
+    dsFor: (salt: string) => string
+  ): Promise<ApiEnvelope<T>> {
+    return send<T>(cookie, {
+      ...request,
+      headers: await recordHeaders(cookie, dsFor(CN_DS_SALT), path),
+    });
+  }
+
+  /**
+   * Snap Hutao warms the game-record session with the player index before the
+   * real read; paimon-toolbox does the same and it drops false 1034 answers.
+   */
+  async function warmUpRecord(
+    cookie: string,
+    role: GameRole,
+    headers: Record<string, string>
+  ) {
+    const query = { role_id: role.uid, server: role.server };
+    try {
+      const envelope = await send<unknown>(cookie, {
+        method: "GET",
+        url: `${RECORD_URL}/genshin/api/index${queryString(query)}`,
+        headers: {
+          ...headers,
+          DS: generateDs({ salt: CN_DS_SALT, query }),
+        },
+      });
+      if (envelope.retcode === 0) return;
+    } catch {
+      /* the caller reports the real failure below */
+    }
   }
 
   async function signHeaders(
@@ -768,19 +976,29 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     cookie: string,
     role: GameRole
   ): Promise<GenshinCharacter[]> {
-    const listEnvelope = await send<{ list?: { id?: number }[] }>(cookie, {
-      method: "POST",
-      url: `${RECORD_URL}/genshin/api/character/list`,
-      body: pythonJson({ role_id: role.uid, server: role.server }),
-      headers: await recordHeaders(
+    await warmUpRecord(
+      cookie,
+      role,
+      await recordHeaders(
         cookie,
         generateDs({
           salt: CN_DS_SALT,
-          body: { role_id: role.uid, server: role.server },
+          query: { role_id: role.uid, server: role.server },
         }),
-        "/genshin/api/character/list"
-      ),
-    });
+        "/genshin/api/index"
+      )
+    );
+    const listEnvelope = await recordRequest<{ list?: { id?: number }[] }>(
+      cookie,
+      {
+        method: "POST",
+        url: `${RECORD_URL}/genshin/api/character/list`,
+        body: pythonJson({ role_id: role.uid, server: role.server }),
+      },
+      "/genshin/api/character/list",
+      salt =>
+        generateDs({ salt, body: { role_id: role.uid, server: role.server } })
+    );
     const listData = assertOk(listEnvelope, { context: "读取原神角色列表" });
     const ids = (listData?.list ?? [])
       .map(item => item.id)
@@ -792,16 +1010,16 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       server: role.server,
       character_ids: ids,
     };
-    const detailEnvelope = await send<RawGenshinDetailResponse>(cookie, {
-      method: "POST",
-      url: `${RECORD_URL}/genshin/api/character/detail`,
-      body: pythonJson(body),
-      headers: await recordHeaders(
-        cookie,
-        generateDs({ salt: CN_DS_SALT, body }),
-        "/genshin/api/character/detail"
-      ),
-    });
+    const detailEnvelope = await recordRequest<RawGenshinDetailResponse>(
+      cookie,
+      {
+        method: "POST",
+        url: `${RECORD_URL}/genshin/api/character/detail`,
+        body: pythonJson(body),
+      },
+      "/genshin/api/character/detail",
+      salt => generateDs({ salt, body })
+    );
     const detail = assertOk(detailEnvelope, {
       context: "读取原神角色详情",
     });
@@ -906,16 +1124,16 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       server: role.server,
       need_wiki: "true",
     };
-    const envelope = await send<RawHsrResponse>(cookie, {
-      method: "POST",
-      url: `${RECORD_URL}/hkrpg/api/avatar/info`,
-      body: pythonJson(body),
-      headers: await recordHeaders(
-        cookie,
-        generateDs({ salt: CN_DS_SALT, body }),
-        "/hkrpg/api/avatar/info"
-      ),
-    });
+    const envelope = await recordRequest<RawHsrResponse>(
+      cookie,
+      {
+        method: "POST",
+        url: `${RECORD_URL}/hkrpg/api/avatar/info`,
+        body: pythonJson(body),
+      },
+      "/hkrpg/api/avatar/info",
+      salt => generateDs({ salt, body })
+    );
     const data = assertOk(envelope, { context: "读取星穹铁道角色" });
     const propertyInfo = data?.property_info ?? {};
     const propertyName = (value: RawProperty | undefined) => {
@@ -989,15 +1207,24 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     role: GameRole
   ): Promise<GenshinNote> {
     const query = { role_id: role.uid, server: role.server };
-    const envelope = await send<RawGenshinNote>(cookie, {
-      method: "GET",
-      url: `${RECORD_URL}/genshin/api/dailyNote${queryString(query)}`,
-      headers: await recordHeaders(
+    await warmUpRecord(
+      cookie,
+      role,
+      await recordHeaders(
         cookie,
         generateDs({ salt: CN_DS_SALT, query }),
-        "/genshin/api/dailyNote"
-      ),
-    });
+        "/genshin/api/index"
+      )
+    );
+    const envelope = await recordRequest<RawGenshinNote>(
+      cookie,
+      {
+        method: "GET",
+        url: `${RECORD_URL}/genshin/api/dailyNote${queryString(query)}`,
+      },
+      "/genshin/api/dailyNote",
+      salt => generateDs({ salt, query })
+    );
     const data = assertOk(envelope, { context: "读取原神实时便笺" });
     return {
       currentResin: asNumber(data?.current_resin),
@@ -1018,15 +1245,15 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     role: GameRole
   ): Promise<StarRailNote> {
     const query = { role_id: role.uid, server: role.server };
-    const envelope = await send<RawHsrNote>(cookie, {
-      method: "GET",
-      url: `${RECORD_URL}/hkrpg/api/note${queryString(query)}`,
-      headers: await recordHeaders(
-        cookie,
-        generateDs({ salt: CN_DS_SALT, query }),
-        "/hkrpg/api/note"
-      ),
-    });
+    const envelope = await recordRequest<RawHsrNote>(
+      cookie,
+      {
+        method: "GET",
+        url: `${RECORD_URL}/hkrpg/api/note${queryString(query)}`,
+      },
+      "/hkrpg/api/note",
+      salt => generateDs({ salt, query })
+    );
     const data = assertOk(envelope, { context: "读取星穹铁道实时便笺" });
     return {
       currentStamina: asNumber(data?.current_stamina),
@@ -1104,6 +1331,75 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
 
   const PASSPORT_AUTH_URL = "https://passport-api.mihoyo.com/account/auth/api";
   const PASSPORT_DS_SALT = "IZPgfb0dRPtBeLuFkdDznSZ6f4wWt6y2";
+  const PASSPORT_EXCHANGE_URL =
+    "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange";
+  const PASSPORT_SALT = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS";
+  // paimon-toolbox's passport client versions, which the exchange accepts.
+  const PASSPORT_APP_VERSION = "2.119.0";
+  const PASSPORT_SDK_VERSION = "2.44.0";
+  const PASSPORT_LIFECYCLE_ID = randomUuid();
+
+  /**
+   * Official V2 token exchange: SToken (token_type 1) + mid -> LToken (2)
+   * or CookieToken (4). Mirrors MihoyoBBSTools' exchange_token_by_stoken.
+   */
+  async function exchangeFromStoken(
+    stoken: string,
+    mid: string,
+    target: 2 | 4
+  ): Promise<string> {
+    const payload = {
+      dst_token_type: target,
+      mid,
+      src_token: { token: stoken, token_type: 1 },
+    };
+    // Passport signs the exact bytes on the wire, so the body is built once
+    // and reused for both the DS and the request.
+    const body = JSON.stringify(payload).replace(/[<>&=']/g, character => {
+      const escapes: Record<string, string> = {
+        "<": "\\u003c",
+        ">": "\\u003e",
+        "&": "\\u0026",
+        "=": "\\u003d",
+        "'": "\\u0027",
+      };
+      return escapes[character] ?? character;
+    });
+    const envelope = await send<{ token?: { token?: string } }>("", {
+      method: "POST",
+      url: PASSPORT_EXCHANGE_URL,
+      body,
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json; charset=utf-8",
+        "User-Agent": `Mozilla/5.0 (Linux; Android 12) Mobile miHoYoBBS/${PASSPORT_APP_VERSION}`,
+        "x-rpc-aigis": "",
+        "x-rpc-app_id": CN_APP_ID,
+        "x-rpc-app_version": PASSPORT_APP_VERSION,
+        "x-rpc-client_type": "2",
+        "x-rpc-device_id": currentDeviceId(),
+        "x-rpc-device_name": "",
+        "x-rpc-game_biz": "bbs_cn",
+        "x-rpc-sdk_version": PASSPORT_SDK_VERSION,
+        "x-rpc-account_version": PASSPORT_SDK_VERSION,
+        "x-rpc-sys_version": "12",
+        "x-rpc-lifecycle_id": PASSPORT_LIFECYCLE_ID,
+        DS: generateDs({
+          salt: PASSPORT_SALT,
+          bodyText: body,
+          randomText: randomAlnum(6),
+        }),
+      },
+    });
+    if (envelope.retcode !== 0) {
+      throw new MiyousheError(
+        envelope.retcode,
+        `换票失败：${envelope.message ?? ""}（${envelope.retcode}）`,
+        "cookie"
+      );
+    }
+    return String(envelope.data?.token?.token ?? "");
+  }
 
   function mergeCookie(
     cookie: string,
@@ -1232,13 +1528,44 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       account_id: loginUid,
       stuid: current["stoken"] ? loginUid : undefined,
     });
+
+    const afterLogin = parseCookie(result);
+    const stoken = afterLogin["stoken"];
+    const mid =
+      afterLogin["ltmid_v2"] ||
+      afterLogin["ltmid"] ||
+      afterLogin["mid"] ||
+      loginUid;
+
+    if (stoken && mid) {
+      // LToken is what the record APIs actually authenticate with; SToken
+      // alone is rejected. CookieToken is refreshed at the same time.
+      try {
+        const ltoken = await exchangeFromStoken(stoken, mid, 2);
+        if (ltoken) result = mergeCookie(result, { ltoken_v2: ltoken });
+      } catch {
+        /* keep whatever the browser set */
+      }
+      try {
+        const cookieToken = await exchangeFromStoken(stoken, mid, 4);
+        if (cookieToken)
+          result = mergeCookie(result, { cookie_token_v2: cookieToken });
+      } catch {
+        /* keep whatever the browser set */
+      }
+    }
     if (parseCookie(result)["stoken"]) {
-      result = await refreshCookieToken(result);
+      try {
+        result = await refreshCookieToken(result);
+      } catch {
+        /* optional compatibility path */
+      }
     }
     return result;
   }
 
   return {
+    diagnostics: () => getDiagnostics(),
     createVerification,
     verifyVerification,
     verifyVerificationRaw,
