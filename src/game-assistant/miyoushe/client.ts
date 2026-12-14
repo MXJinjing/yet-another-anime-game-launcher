@@ -10,6 +10,11 @@ import {
   randomUuid,
 } from "./primitives";
 import { attachGenshinScore, attachStarRailScore, property } from "../score";
+import {
+  nativeHttp,
+  nativeRecordAvailable,
+  transportState,
+} from "../native-record";
 import type {
   AssistantGame,
   GameRole,
@@ -33,7 +38,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v24-20261214";
+const GA_BUILD = "v25-20261214";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -665,7 +670,34 @@ export function currentDeviceId(): string {
   return stableDeviceId || randomDeviceId();
 }
 
-export function createMiyousheClient(http: HttpClient = curlHttp) {
+/**
+ * Prefer the native URLSession helper: MiHoYo fingerprints the TLS stack, and
+ * a curl client posing as miHoYoBBS is rejected no matter the headers. Falls
+ * back to curl when the helper is not packaged.
+ */
+const preferredHttp: HttpClient = async request => {
+  if (await nativeRecordAvailable()) {
+    try {
+      const body = await nativeHttp(request);
+      transportState.value = "native";
+      return body;
+    } catch (error) {
+      pushDiag({
+        time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        path: "transport/native",
+        method: request.method,
+        appVersion: "-",
+        clientType: "-",
+        retcode: "native-error",
+        message: error instanceof Error ? error.message : String(error),
+        dataHead: request.url,
+      });
+    }
+  }
+  return curlHttp(request);
+};
+
+export function createMiyousheClient(http: HttpClient = preferredHttp) {
   let lastRiskPathValue = "";
 
   async function send<T>(
@@ -1684,6 +1716,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   return {
     diagnostics: () => getDiagnostics(),
     buildTag: () => GA_BUILD,
+    transport: () => transportState.value,
     createVerification,
     verifyVerification,
     verifyVerificationRaw,

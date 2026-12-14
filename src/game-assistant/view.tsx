@@ -20,6 +20,7 @@ import { randomUuid } from "./miyoushe/primitives";
 import { normalizeCookie, validateCookie } from "./miyoushe/cookie";
 import { openSafariLogin, readSafariCookie } from "./browser-login";
 import { openNativeCookieLogin } from "./native-login";
+import { nativeCaptcha, nativeCaptchaAvailable } from "./native-record";
 import {
   clearStoredCookie,
   loadAssistantSettings,
@@ -581,6 +582,27 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     })();
   }
 
+  async function submitValidate(
+    challenge: string,
+    validate: string,
+    seccode: string
+  ) {
+    const current = session();
+    if (!current) return;
+    try {
+      await client.verifyVerificationRaw(current.cookie, verifyPath, {
+        geetest_challenge: challenge,
+        geetest_validate: validate,
+        geetest_seccode: seccode,
+      });
+      setVerifyOpen(false);
+      setVerifyHint("");
+      notify("ok", "安全验证通过，现在点卡片上的“重试”即可");
+    } catch (error) {
+      setVerifyHint(`验证未通过：${friendlyError(error)}`);
+    }
+  }
+
   async function openVerify() {
     const current = session();
     if (!current) return;
@@ -594,6 +616,27 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     setVerifyHint("正在向米游社申请验证任务…");
     try {
       verifyTask = await client.createVerification(current.cookie, verifyPath);
+      if (await nativeCaptchaAvailable()) {
+        setVerifyReady(true);
+        setVerifyHint("请在“安全验证”窗口里拖动滑块…");
+        const value = await nativeCaptcha(verifyTask.gt, verifyTask.challenge);
+        const validate = value?.geetest_validate ?? "";
+        if (!validate) {
+          setVerifyHint(
+            value?.error === "cancelled"
+              ? "验证窗口已关闭，可点“重新获取任务”再试一次"
+              : "验证窗口没有返回结果，可点“重新获取任务”再试一次"
+          );
+          setVerifyManual(true);
+          return;
+        }
+        await submitValidate(
+          value?.geetest_challenge ?? verifyTask.challenge,
+          validate,
+          value?.geetest_seccode ?? `${validate}|jordan`
+        );
+        return;
+      }
       setVerifyHint("正在加载极验控件…");
       await startVerify();
     } catch (error) {
