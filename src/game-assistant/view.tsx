@@ -298,6 +298,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   const [authBusy, setAuthBusy] = createSignal(false);
   const [safariBusy, setSafariBusy] = createSignal(false);
   const [authError, setAuthError] = createSignal("");
+  const [diagOpen, setDiagOpen] = createSignal(false);
+  const [diagText, setDiagText] = createSignal("");
   const [verifyOpen, setVerifyOpen] = createSignal(false);
   const [verifyHint, setVerifyHint] = createSignal("");
   const [verifyReady, setVerifyReady] = createSignal(false);
@@ -505,6 +507,36 @@ export function GameAssistantView(props: GameAssistantViewProps) {
 
   async function handleLogin() {
     await authenticate(cookieInput());
+  }
+
+  function refreshDiagnostics() {
+    const rows = client.diagnostics();
+    if (rows.length === 0) {
+      setDiagText("还没有请求记录。点“刷新”后再打开这里。");
+      return;
+    }
+    const text = rows
+      .slice()
+      .reverse()
+      .map(
+        row =>
+          `${row.time}  ${row.method} ${row.path}\n` +
+          `  retcode=${row.retcode}  message=${row.message || "-"}\n` +
+          `  app_version=${row.appVersion}  client_type=${row.clientType}\n` +
+          `  fp=${row.fp ?? "-"}  cookie=${row.cookie ?? "-"}\n` +
+          `  data=${row.dataHead || "-"}`
+      )
+      .join("\n\n");
+    setDiagText(text);
+  }
+
+  async function copyDiagnostics() {
+    try {
+      await navigator.clipboard.writeText(diagText());
+      notify("ok", "诊断信息已复制，直接粘贴给我就行");
+    } catch {
+      notify("error", "复制失败，请手动选中文本复制");
+    }
   }
 
   async function loadGeetestScript(): Promise<boolean> {
@@ -1055,6 +1087,16 @@ export function GameAssistantView(props: GameAssistantViewProps) {
               onClick={() => void refreshAll()}
             >
               刷新
+            </button>
+            <button
+              type="button"
+              class="ga-button ga-button-ghost"
+              onClick={() => {
+                refreshDiagnostics();
+                setDiagOpen(true);
+              }}
+            >
+              诊断
             </button>
             <button
               type="button"
@@ -2181,6 +2223,41 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             </Show>
           </section>
         </Show>
+      </Show>
+
+      <Show when={diagOpen()}>
+        <div class="ga-verify-overlay">
+          <div class="ga-diag-card">
+            <h3>接口诊断（原始 retcode / message）</h3>
+            <p>把这些内容发我，就能确定是签名、Cookie 还是风控。</p>
+            <pre class="ga-diag-body">{diagText()}</pre>
+            <div class="ga-diag-actions">
+              <button
+                type="button"
+                class="ga-button ga-button-primary"
+                onClick={() => void copyDiagnostics()}
+              >
+                复制全部
+              </button>
+              <button
+                type="button"
+                class="ga-button ga-button-ghost"
+                onClick={() => {
+                  refreshDiagnostics();
+                }}
+              >
+                重新读取
+              </button>
+              <button
+                type="button"
+                class="ga-text-button"
+                onClick={() => setDiagOpen(false)}
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
       </Show>
 
       <Show when={verifyOpen()}>

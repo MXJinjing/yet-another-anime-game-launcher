@@ -1722,3 +1722,45 @@
   min-height: 70px;
   width: 100%;
 }
+
+.ga-diag-card {
+  width: min(760px, 94vw);
+  max-height: 80vh;
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #161a21;
+  display: grid;
+  gap: 10px;
+  color: #f5f6f8;
+}
+
+.ga-diag-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.ga-diag-card p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.ga-diag-body {
+  margin: 0;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ga-diag-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

@@ -552,6 +552,8 @@ export type DiagEntry = {
   retcode: number | string;
   message: string;
   dataHead: string;
+  fp?: string;
+  cookie?: string;
 };
 
 const diagLog: DiagEntry[] = [];
@@ -608,12 +610,18 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     } catch {
       /* keep raw url */
     }
+    const headerMap = request.headers ?? {};
+    const cookieHeader = headerMap.Cookie ?? cookie;
     const baseDiag = {
       time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
       path,
       method: request.method,
-      appVersion: request.headers?.["x-rpc-app_version"] ?? "-",
-      clientType: request.headers?.["x-rpc-client_type"] ?? "-",
+      appVersion: headerMap["x-rpc-app_version"] ?? "-",
+      clientType: headerMap["x-rpc-client_type"] ?? "-",
+      fp: headerMap["x-rpc-device_fp"] ? "yes" : "no",
+      cookie: cookieHeader
+        ? Object.keys(parseCookie(cookieHeader)).join(",")
+        : "none",
     };
 
     let envelope: ApiEnvelope<T>;
@@ -761,7 +769,13 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     path: string,
     payload: { challenge: string; validate: string; seccode?: string }
   ): Promise<string> {
-    return verifyVerificationRaw(cookie, path, { ...payload });
+    // The endpoint only accepts the geetest_* names; sending the bare
+    // challenge/validate keys answers 10306 even for a solved captcha.
+    return verifyVerificationRaw(cookie, path, {
+      geetest_challenge: payload.challenge,
+      geetest_validate: payload.validate,
+      geetest_seccode: payload.seccode ?? `${payload.validate}|jordan`,
+    });
   }
 
   /** The record API header set paimon-toolbox sends for CN. */
@@ -1119,20 +1133,20 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     cookie: string,
     role: GameRole
   ): Promise<HsrCharacter[]> {
-    const body = {
+    const query = {
       role_id: role.uid,
       server: role.server,
       need_wiki: "true",
     };
+    await warmUpRecordHsr(cookie, role);
     const envelope = await recordRequest<RawHsrResponse>(
       cookie,
       {
-        method: "POST",
-        url: `${RECORD_URL}/hkrpg/api/avatar/info`,
-        body: pythonJson(body),
+        method: "GET",
+        url: `${RECORD_URL}/hkrpg/api/avatar/info${queryString(query)}`,
       },
       "/hkrpg/api/avatar/info",
-      salt => generateDs({ salt, body })
+      salt => generateDs({ salt, query })
     );
     const data = assertOk(envelope, { context: "读取星穹铁道角色" });
     const propertyInfo = data?.property_info ?? {};
@@ -1240,11 +1254,30 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     };
   }
 
+  /** The HSR record session warms up through the index the same way. */
+  async function warmUpRecordHsr(cookie: string, role: GameRole) {
+    const query = { role_id: role.uid, server: role.server };
+    try {
+      await send<unknown>(cookie, {
+        method: "GET",
+        url: `${RECORD_URL}/hkrpg/api/index${queryString(query)}`,
+        headers: await recordHeaders(
+          cookie,
+          generateDs({ salt: CN_DS_SALT, query }),
+          "/hkrpg/api/index"
+        ),
+      });
+    } catch {
+      /* the real read reports the failure */
+    }
+  }
+
   async function getStarRailNote(
     cookie: string,
     role: GameRole
   ): Promise<StarRailNote> {
     const query = { role_id: role.uid, server: role.server };
+    await warmUpRecordHsr(cookie, role);
     const envelope = await recordRequest<RawHsrNote>(
       cookie,
       {
