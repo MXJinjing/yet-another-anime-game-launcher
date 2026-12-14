@@ -2,7 +2,7 @@ import Cocoa
 import CryptoKit
 import WebKit
 
-private let loginURL = "https://user.mihoyo.com/#/login/captcha"
+private let loginURL = "https://user.mihoyo.com/login-platform/index.html?token_type=1&app_id=bll8iq97cem8#/login/captcha"
 private let allowedCookieDomains = ["miyoushe.com", "mihoyo.com"]
 
 private struct CookieRecord {
@@ -159,6 +159,7 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
                 guard let self, !self.finished else { return }
                 let names = Set(cookies.map(\.name))
                 if names.contains("login_ticket")
+                    || names.contains("stoken")
                     || names.contains("ltoken_v2")
                     || names.contains("ltoken") {
                     self.log("auto detected \(names.sorted())")
