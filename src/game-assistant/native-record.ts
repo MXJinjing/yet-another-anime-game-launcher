@@ -103,6 +103,7 @@ async function ensureScript(): Promise<string> {
   const cache = await Neutralino.os.getPath("cache");
   const path = `${cache}/yaaglm-record-request.js`;
   await Neutralino.filesystem.writeFile(path, JXA_SOURCE);
+  await Neutralino.os.execCommand(`chmod 600 "${path}"`, {});
   scriptPath = path;
   return path;
 }
@@ -120,6 +121,7 @@ export const nativeHttp: HttpClient = async (request: HttpRequest) => {
       body: request.body ?? null,
     })
   );
+  await Neutralino.os.execCommand(`chmod 600 "${specPath}"`, {});
   const result = await Neutralino.os.execCommand(
     build(["osascript", "-l", "JavaScript", script, specPath]),
     {}

@@ -575,7 +575,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
         });
         setVerifyOpen(false);
         setVerifyHint("");
-        notify("ok", "安全验证通过，现在点卡片上的“重试”即可");
+        notify("ok", "安全验证通过，正在重新读取…");
+        void refreshAll();
       } catch (error) {
         setVerifyHint(`验证未通过：${friendlyError(error)}`);
       }
@@ -597,7 +598,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
       });
       setVerifyOpen(false);
       setVerifyHint("");
-      notify("ok", "安全验证通过，现在点卡片上的“重试”即可");
+      notify("ok", "安全验证通过，正在重新读取…");
+      void refreshAll();
     } catch (error) {
       setVerifyHint(`验证未通过：${friendlyError(error)}`);
     }
