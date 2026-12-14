@@ -33,6 +33,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
+const GA_BUILD = "v24-20261214";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -166,6 +167,15 @@ async function ensureDeviceFp(): Promise<string> {
     return stored;
   }
   const seed = randomHex(13);
+  // A device fingerprint is just an opaque 13-hex id; when the mint endpoint
+  // is unreachable, mint one locally and keep it, so the record APIs still
+  // see a stable device instead of none at all.
+  const fallback = () => {
+    deviceFpCache = seed;
+    deviceFpAt = Date.now();
+    storeFp(seed);
+    return seed;
+  };
   const body = JSON.stringify({
     device_id: randomHex(16),
     bbs_device_id: currentDeviceId(),
@@ -229,7 +239,7 @@ async function ensureDeviceFp(): Promise<string> {
             .slice(0, 180) || "curl 执行失败",
         dataHead: bodyPath,
       });
-      return "";
+      return fallback();
     }
     const text = String(result.stdOut ?? "").trim();
     const json = JSON.parse(text) as {
@@ -254,7 +264,7 @@ async function ensureDeviceFp(): Promise<string> {
       message: json.message ?? "响应里没有 device_fp",
       dataHead: text.slice(0, 200),
     });
-    return "";
+    return fallback();
   } catch (error) {
     pushDiag({
       time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
@@ -266,7 +276,7 @@ async function ensureDeviceFp(): Promise<string> {
       message: error instanceof Error ? error.message : String(error),
       dataHead: "",
     });
-    return "";
+    return fallback();
   }
 }
 
@@ -627,6 +637,10 @@ export type DiagEntry = {
 };
 
 const diagLog: DiagEntry[] = [];
+
+export function getBuildTag(): string {
+  return GA_BUILD;
+}
 
 export function getDiagnostics(): DiagEntry[] {
   return diagLog.slice();
@@ -1669,6 +1683,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
 
   return {
     diagnostics: () => getDiagnostics(),
+    buildTag: () => GA_BUILD,
     createVerification,
     verifyVerification,
     verifyVerificationRaw,

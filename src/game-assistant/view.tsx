@@ -516,18 +516,20 @@ export function GameAssistantView(props: GameAssistantViewProps) {
       setDiagText("还没有请求记录。点“刷新”后再打开这里。");
       return;
     }
-    const text = rows
-      .slice()
-      .reverse()
-      .map(
-        row =>
-          `${row.time}  ${row.method} ${row.path}\n` +
-          `  retcode=${row.retcode}  message=${row.message || "-"}\n` +
-          `  app_version=${row.appVersion}  client_type=${row.clientType}\n` +
-          `  fp=${row.fp ?? "-"}  cookie=${row.cookie ?? "-"}\n` +
-          `  data=${row.dataHead || "-"}`
-      )
-      .join("\n\n");
+    const text = [
+      `build=${client.buildTag()}`,
+      ...rows
+        .slice()
+        .reverse()
+        .map(
+          row =>
+            `${row.time}  ${row.method} ${row.path}\n` +
+            `  retcode=${row.retcode}  message=${row.message || "-"}\n` +
+            `  app_version=${row.appVersion}  client_type=${row.clientType}\n` +
+            `  fp=${row.fp ?? "-"}  cookie=${row.cookie ?? "-"}\n` +
+            `  data=${row.dataHead || "-"}`
+        ),
+    ].join("\n\n");
     setDiagText(text);
   }
 
