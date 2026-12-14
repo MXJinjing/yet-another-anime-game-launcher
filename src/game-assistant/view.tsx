@@ -314,6 +314,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
         appendTo?: (el: HTMLElement) => void;
         verify?: () => void;
         showCaptcha?: () => void;
+        onReady: (cb: () => void) => void;
         onSuccess: (cb: () => void) => void;
         onError?: (cb: () => void) => void;
         getValidate: () => Record<string, string> | null;
@@ -544,7 +545,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     if (w.initGeetest) return true;
     return new Promise<boolean>(resolve => {
       const script = document.createElement("script");
-      script.src = "https://static.geetest.com/static/js/gt.0.4.9.js";
+      script.src = "https://static.geetest.com/static/js/gt.0.5.2.js";
       script.async = true;
       script.onload = () => resolve(Boolean(w.initGeetest));
       script.onerror = () => resolve(false);
@@ -562,27 +563,19 @@ export function GameAssistantView(props: GameAssistantViewProps) {
       return;
     }
     void (async () => {
-      const shapes: Array<Record<string, unknown>> = [
-        { challenge: verifyTask?.challenge ?? "", validate },
-        {
-          challenge: verifyTask?.challenge ?? "",
-          validate,
-          seccode: value.geetest_seccode ?? `${validate}|jordan`,
-        },
-      ];
-      let last = "";
-      for (const shape of shapes) {
-        try {
-          await client.verifyVerificationRaw(current.cookie, verifyPath, shape);
-          setVerifyOpen(false);
-          setVerifyHint("");
-          notify("ok", "安全验证通过，现在点卡片上的“重试”即可");
-          return;
-        } catch (error) {
-          last = friendlyError(error);
-        }
+      try {
+        await client.verifyVerificationRaw(current.cookie, verifyPath, {
+          geetest_challenge:
+            value.geetest_challenge ?? verifyTask?.challenge ?? "",
+          geetest_validate: validate,
+          geetest_seccode: value.geetest_seccode ?? `${validate}|jordan`,
+        });
+        setVerifyOpen(false);
+        setVerifyHint("");
+        notify("ok", "安全验证通过，现在点卡片上的“重试”即可");
+      } catch (error) {
+        setVerifyHint(`验证未通过：${friendlyError(error)}`);
       }
-      setVerifyHint(`验证未通过：${last}`);
     })();
   }
 
@@ -599,8 +592,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     setVerifyHint("正在向米游社申请验证任务…");
     try {
       verifyTask = await client.createVerification(current.cookie, verifyPath);
-      setVerifyReady(true);
-      setVerifyHint("任务已就绪。点下面的“点击开始验证”，拖动滑块即可。");
+      setVerifyHint("正在加载极验控件…");
+      await startVerify();
     } catch (error) {
       setVerifyHint(friendlyError(error));
     }
@@ -608,7 +601,6 @@ export function GameAssistantView(props: GameAssistantViewProps) {
 
   async function startVerify() {
     if (!verifyTask || !verifyBox) return;
-    setVerifyHint("正在加载极验控件…");
     const loaded = await loadGeetestScript();
     if (!loaded) {
       setVerifyHint("极验控件加载失败，请检查网络后重试");
@@ -622,34 +614,35 @@ export function GameAssistantView(props: GameAssistantViewProps) {
         ) => void;
       }
     ).initGeetest;
+    // Same bootstrap as paimon-toolbox / Snap Hutao: gt 0.5.2, bind product,
+    // explicit api_server and protocol, then captcha.verify() from onReady.
     try {
       initGeetest(
         {
+          protocol: "https://",
           gt: verifyTask.gt,
           challenge: verifyTask.challenge,
-          new_captcha: verifyTask.newCaptcha,
-          product: "popup",
-          https: true,
-          lang: "zh-cn",
-          nativeButton: { width: "100%", height: "50px" },
+          new_captcha: true,
+          product: "bind",
+          api_server: "api.geetest.com",
         },
         captcha => {
           captchaInstance = captcha;
           captcha.appendTo?.(verifyBox as HTMLDivElement);
+          captcha.onReady(() => {
+            setVerifyReady(true);
+            setVerifyHint("请拖动滑块完成验证");
+            captcha.verify?.();
+          });
           captcha.onSuccess(() => submitCaptcha(captcha));
           captcha.onError?.(() => {
-            setVerifyHint("极验控件报错，点“换一种方式”试试");
+            setVerifyHint("极验控件报错，点“重新获取任务”再试一次");
             setVerifyManual(true);
           });
-          setTimeout(() => {
-            const painted = (verifyBox?.childElementCount ?? 0) > 0;
-            if (!painted) setVerifyManual(true);
-            else setVerifyHint("请点击滑块按钮完成验证");
-          }, 1200);
         }
       );
     } catch {
-      setVerifyHint("极验控件初始化失败，点“换一种方式”试试");
+      setVerifyHint("极验控件初始化失败，点“重新获取任务”再试一次");
       setVerifyManual(true);
     }
   }

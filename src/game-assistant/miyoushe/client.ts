@@ -177,7 +177,7 @@ async function ensureDeviceFp(): Promise<string> {
     ext_fields: deviceFpExtensions(),
   });
   try {
-    const res = await curlHttpRaw({
+    const text = await curlHttp({
       method: "POST",
       url: "https://public-data-api.mihoyo.com/device-fp/api/getFp",
       headers: {
@@ -187,15 +187,40 @@ async function ensureDeviceFp(): Promise<string> {
       },
       body,
     });
-    const json = JSON.parse(res.body) as { data?: { device_fp?: string } };
+    const json = JSON.parse(text) as {
+      retcode?: number;
+      message?: string;
+      data?: { device_fp?: string };
+    };
     const fp = String(json.data?.device_fp ?? "").trim();
     if (fp) {
       deviceFpCache = fp;
       deviceFpAt = Date.now();
       storeFp(fp);
+      return fp;
     }
-    return fp;
-  } catch {
+    pushDiag({
+      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      path: "device-fp/getFp",
+      method: "POST",
+      appVersion: "-",
+      clientType: "-",
+      retcode: json.retcode ?? "fp-none",
+      message: json.message ?? "响应里没有 device_fp",
+      dataHead: text.slice(0, 200),
+    });
+    return "";
+  } catch (error) {
+    pushDiag({
+      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      path: "device-fp/getFp",
+      method: "POST",
+      appVersion: "-",
+      clientType: "-",
+      retcode: "fp-error",
+      message: error instanceof Error ? error.message : String(error),
+      dataHead: "",
+    });
     return "";
   }
 }
