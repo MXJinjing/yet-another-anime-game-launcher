@@ -2,6 +2,11 @@ name: Build Record Helper
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-13"
   push:
     paths:
       - "native/miyoushe-record.swift"
@@ -13,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: ${{ inputs.runner || 'macos-13' }}
     timeout-minutes: 20
     steps:
       - name: Checkout
