@@ -670,10 +670,10 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   }
 
   /** Step 3: hand the solved validate back; the reply carries the token. */
-  async function verifyVerification(
+  async function verifyVerificationRaw(
     cookie: string,
     path: string,
-    payload: { challenge: string; validate: string; seccode?: string }
+    payload: Record<string, unknown>
   ): Promise<string> {
     const body = pythonJson(payload);
     const envelope = await send<{ challenge?: string }>(cookie, {
@@ -700,6 +700,14 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     }
     challengeTokens.set(challengePathOf(path), token);
     return token;
+  }
+
+  async function verifyVerification(
+    cookie: string,
+    path: string,
+    payload: { challenge: string; validate: string; seccode?: string }
+  ): Promise<string> {
+    return verifyVerificationRaw(cookie, path, { ...payload });
   }
 
   async function recordHeaders(
@@ -1317,6 +1325,7 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
   return {
     createVerification,
     verifyVerification,
+    verifyVerificationRaw,
     lastRiskPath: () => lastRiskPathValue,
     createQrLogin,
     queryQrLogin,

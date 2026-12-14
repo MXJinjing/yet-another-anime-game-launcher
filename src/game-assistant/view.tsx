@@ -9,8 +9,12 @@ import {
   onMount,
 } from "solid-js";
 type GeetestCaptcha = {
-  appendTo: (element: HTMLElement) => void;
+  appendTo?: (element: HTMLElement) => void;
+  verify?: () => void;
+  showCaptcha?: () => void;
+  onReady?: (callback: () => void) => void;
   onSuccess: (callback: () => void) => void;
+  onError?: (callback: () => void) => void;
   getValidate: () => {
     geetest_challenge?: string;
     geetest_validate?: string;
@@ -311,7 +315,10 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   const [qrState, setQrState] = createSignal("");
   const [verifyOpen, setVerifyOpen] = createSignal(false);
   const [verifyHint, setVerifyHint] = createSignal("");
+  const [verifyManual, setVerifyManual] = createSignal(false);
+  const [verifyDebug, setVerifyDebug] = createSignal("");
   let verifyBox: HTMLDivElement | undefined;
+  let manualCaptcha: GeetestCaptcha | undefined;
   let qrTimer: ReturnType<typeof setTimeout> | undefined;
   const [cookieInput, setCookieInput] = createSignal("");
   const [showCookie, setShowCookie] = createSignal(false);
@@ -568,18 +575,178 @@ export function GameAssistantView(props: GameAssistantViewProps) {
     });
   }
 
+  async function loadGeetest4Script(): Promise<boolean> {
+    const w = window as unknown as { initGeetest4?: unknown };
+    if (w.initGeetest4) return true;
+    return new Promise<boolean>(resolve => {
+      const script = document.createElement("script");
+      script.src = "https://static.geetest.com/v4/gt4.js";
+      script.async = true;
+      script.onload = () => resolve(Boolean(w.initGeetest4));
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    });
+  }
+
   async function handleSecurityVerify() {
     const current = session();
     if (!current) return;
     const path = client.lastRiskPath() || "/genshin/api/character/list";
-    setVerifyHint("正在申请验证任务…");
     setVerifyOpen(true);
+    setVerifyManual(false);
+    manualCaptcha = undefined;
+    verifyBox?.replaceChildren();
+    setVerifyDebug("");
+    setVerifyHint("正在申请验证任务…");
     try {
       const task = await client.createVerification(current.cookie, path);
-      setVerifyHint("拖动下面的滑块完成验证");
+      setVerifyDebug(
+        `gt ${task.gt.slice(0, 10)}… · ${
+          task.newCaptcha ? "new" : "old"
+        } · ${path}`
+      );
+      let submitting = false;
+      let done = false;
+      const paintedCount = () =>
+        (verifyBox?.querySelectorAll("*").length ?? 0) +
+        document.querySelectorAll('[class*="geetest"]').length;
+      const finishOk = () => {
+        done = true;
+        setVerifyOpen(false);
+        setVerifyHint("");
+        notify("ok", "安全验证通过，现在点一下重试就能读数据了");
+      };
+      const trySubmit = (shapes: Array<Record<string, unknown>>) => {
+        void (async () => {
+          if (submitting) return;
+          submitting = true;
+          let last: unknown = null;
+          for (const shape of shapes) {
+            try {
+              await client.verifyVerificationRaw(current.cookie, path, shape);
+              submitting = false;
+              finishOk();
+              return;
+            } catch (error) {
+              last = error;
+            }
+          }
+          submitting = false;
+          setVerifyHint(
+            `验证没有通过：${friendlyError(last)}。可以关掉重开再试。`
+          );
+        })();
+      };
+
+      const submitV3 = (captcha: GeetestCaptcha) => {
+        const value = captcha.getValidate() || {};
+        const validate = value.geetest_validate ?? "";
+        if (!validate) {
+          setVerifyHint("滑块结果不完整，请重新拖动一次");
+          return;
+        }
+        trySubmit([
+          { challenge: task.challenge, validate },
+          {
+            challenge: task.challenge,
+            validate,
+            seccode: value.geetest_seccode ?? `${validate}|jordan`,
+          },
+          {
+            challenge: value.geetest_challenge ?? task.challenge,
+            validate,
+            seccode: value.geetest_seccode ?? "",
+          },
+        ]);
+      };
+
+      const submitV4 = (captcha: GeetestCaptcha) => {
+        const value = (captcha.getValidate() || {}) as Record<string, unknown>;
+        const lot = String(value.lot_number ?? "");
+        if (!lot) {
+          setVerifyHint("滑块结果不完整，请重新拖动一次");
+          return;
+        }
+        const data = {
+          lot_number: value.lot_number,
+          captcha_output: value.captcha_output,
+          pass_token: value.pass_token,
+          gen_time: value.gen_time,
+        };
+        trySubmit([
+          { challenge: task.challenge, ...data },
+          { challenge: task.challenge, geetest_v4_data: data },
+          { challenge: task.challenge, validate: JSON.stringify(data) },
+        ]);
+      };
+
+      const tryV4 = () => {
+        void (async () => {
+          if (done) return;
+          setVerifyHint("正在尝试第四代验证控件…");
+          const loaded = await loadGeetest4Script();
+          if (!loaded) {
+            setVerifyHint(
+              "验证控件没有渲染出来（v3/v4 都失败）。请把这一屏截图发给我。"
+            );
+            return;
+          }
+          const initGeetest4 = (
+            window as unknown as {
+              initGeetest4: (
+                options: Record<string, unknown>,
+                callback: (captcha: GeetestCaptcha) => void
+              ) => void;
+            }
+          ).initGeetest4;
+          const slot = document.createElement("div");
+          slot.className = "ga-verify-slot";
+          verifyBox?.appendChild(slot);
+          try {
+            initGeetest4(
+              {
+                captchaId: task.gt,
+                product: "popup",
+                language: "zh-cn",
+              },
+              captcha => {
+                manualCaptcha = captcha;
+                setVerifyManual(true);
+                try {
+                  captcha.appendTo?.(slot);
+                } catch {
+                  /* widget decides */
+                }
+                captcha.onSuccess?.(() => submitV4(captcha));
+                captcha.onError?.(() => {
+                  setVerifyHint("第四代验证控件报错，请截图发我。");
+                });
+                setTimeout(() => {
+                  try {
+                    captcha.showCaptcha?.();
+                  } catch {
+                    /* ignore */
+                  }
+                }, 800);
+              }
+            );
+          } catch {
+            setVerifyHint("第四代验证控件初始化失败，请截图发我。");
+          }
+          setTimeout(() => {
+            if (!done && paintedCount() === 0) {
+              setVerifyHint(
+                "验证控件没有渲染出来。请把这一屏截图发给我，我换实现。"
+              );
+            }
+          }, 5000);
+        })();
+      };
+
+      setVerifyHint("正在加载验证组件…");
       const loaded = await loadGeetestScript();
       if (!loaded) {
-        setVerifyHint("验证组件加载失败，请检查网络后重试");
+        tryV4();
         return;
       }
       const initGeetest = (
@@ -590,42 +757,79 @@ export function GameAssistantView(props: GameAssistantViewProps) {
           ) => void;
         }
       ).initGeetest;
-      initGeetest(
-        {
-          gt: task.gt,
-          challenge: task.challenge,
-          offline: false,
-          new_captcha: true,
-          product: "bind",
-          width: "300px",
-          lang: "zh-cn",
-        },
-        captcha => {
-          if (verifyBox) captcha.appendTo(verifyBox);
-          captcha.onSuccess(() => {
-            void (async () => {
-              try {
-                const value = captcha.getValidate() || {};
-                const validate = value.geetest_validate ?? "";
-                if (!validate) {
-                  setVerifyHint("滑块结果不完整，请重新验证");
-                  return;
-                }
-                await client.verifyVerification(current.cookie, path, {
-                  challenge: task.challenge,
-                  validate,
-                  seccode: value.geetest_seccode ?? `${validate}|jordan`,
-                });
-                setVerifyOpen(false);
-                setVerifyHint("");
-                notify("ok", "安全验证通过，现在点一下重试就能读数据了");
-              } catch (error) {
-                setVerifyHint(friendlyError(error));
-              }
-            })();
-          });
+      const PRODUCTS = ["bind", "popup", "float"] as const;
+      let index = 0;
+      const succeed = () => {
+        done = true;
+        setVerifyHint("请拖动下面的滑块完成验证");
+      };
+      const next = () => {
+        if (done) return;
+        if (paintedCount() > 0) {
+          succeed();
+          return;
         }
-      );
+        if (index >= PRODUCTS.length) {
+          tryV4();
+          return;
+        }
+        const product = PRODUCTS[index++];
+        setVerifyHint(`正在加载验证控件（${product}）…`);
+        const slot = document.createElement("div");
+        slot.className = "ga-verify-slot";
+        verifyBox?.appendChild(slot);
+        try {
+          initGeetest(
+            {
+              gt: task.gt,
+              challenge: task.challenge,
+              new_captcha: task.newCaptcha,
+              offline: false,
+              product,
+              width: "100%",
+              lang: "zh-cn",
+            },
+            captcha => {
+              manualCaptcha = captcha;
+              setVerifyManual(true);
+              if (product === "bind" && captcha.appendTo) {
+                try {
+                  captcha.appendTo(slot);
+                } catch {
+                  /* widget decides its own placement */
+                }
+              }
+              captcha.onReady?.(() => {
+                setTimeout(() => {
+                  if (paintedCount() > 0) {
+                    succeed();
+                    return;
+                  }
+                  if (product !== "bind") {
+                    try {
+                      captcha.verify?.();
+                    } catch {
+                      /* ignore */
+                    }
+                  }
+                  setTimeout(() => {
+                    if (paintedCount() > 0) succeed();
+                    else next();
+                  }, 1800);
+                }, 600);
+              });
+              captcha.onSuccess(() => submitV3(captcha));
+              captcha.onError?.(() => next());
+            }
+          );
+        } catch {
+          next();
+        }
+        setTimeout(() => {
+          if (!done && paintedCount() === 0) next();
+        }, 3200);
+      };
+      next();
     } catch (error) {
       setVerifyHint(friendlyError(error));
     }
@@ -2197,7 +2401,26 @@ export function GameAssistantView(props: GameAssistantViewProps) {
           <div class="ga-verify-card">
             <h3>米游社安全验证</h3>
             <p>{verifyHint()}</p>
+            <Show when={verifyDebug()}>
+              <p class="ga-verify-debug">{verifyDebug()}</p>
+            </Show>
             <div class="ga-verify-box" ref={element => (verifyBox = element)} />
+            <Show when={verifyManual()}>
+              <button
+                type="button"
+                class="ga-text-button"
+                onClick={() => {
+                  try {
+                    manualCaptcha?.showCaptcha?.();
+                    manualCaptcha?.verify?.();
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                没看到滑块？点我唤起
+              </button>
+            </Show>
             <button
               type="button"
               class="ga-text-button"
