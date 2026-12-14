@@ -8,7 +8,6 @@ import {
   randomHex,
   randomUuid,
 } from "./primitives";
-import { toSvg } from "../vendor/qr";
 import { attachGenshinScore, attachStarRailScore, property } from "../score";
 import type {
   AssistantGame,
@@ -445,121 +444,6 @@ export function currentDeviceId(): string {
 }
 
 export function createMiyousheClient(http: HttpClient = curlHttp) {
-  const PASSPORT =
-    "https://passport-api.miyoushe.com/account/ma-cn-passport/web";
-
-  function passportHeaders(): Record<string, string> {
-    return {
-      "x-rpc-app_id": CN_APP_ID,
-      "x-rpc-device_id": currentDeviceId(),
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      Origin: "https://user.mihoyo.com",
-      Referer: "https://user.mihoyo.com/",
-      "User-Agent": USER_AGENT,
-    };
-  }
-
-  async function createQrLogin(): Promise<{ url: string; ticket: string }> {
-    const res = await curlHttpRaw({
-      method: "POST",
-      url: `${PASSPORT}/createQRLogin`,
-      headers: passportHeaders(),
-      body: "{}",
-    });
-    let json: {
-      retcode?: number;
-      message?: string;
-      data?: { url?: string; ticket?: string };
-    };
-    try {
-      json = JSON.parse(res.body);
-    } catch {
-      throw new MiyousheError(-1, "创建登录二维码失败：返回不是 JSON", "api");
-    }
-    if (json.retcode !== 0 || !json.data?.url) {
-      throw new MiyousheError(
-        json.retcode ?? -1,
-        `创建登录二维码失败：${json.message ?? "无返回"}`,
-        "api"
-      );
-    }
-    return { url: json.data.url, ticket: String(json.data.ticket ?? "") };
-  }
-
-  async function queryQrLogin(
-    ticket: string
-  ): Promise<{ status: string; cookie?: string; uid?: string }> {
-    const res = await curlHttpRaw({
-      method: "POST",
-      url: `${PASSPORT}/queryQRLoginStatus`,
-      headers: passportHeaders(),
-      body: JSON.stringify({ ticket }),
-    });
-    let json: {
-      retcode?: number;
-      message?: string;
-      data?: { status?: string; user_info?: { aid?: string } };
-    };
-    try {
-      json = JSON.parse(res.body);
-    } catch {
-      throw new MiyousheError(-1, "查询扫码状态失败：返回不是 JSON", "api");
-    }
-    if (json.retcode === -3501) return { status: "Expired" };
-    if (json.retcode === -3505) return { status: "Canceled" };
-    if (json.retcode !== 0) {
-      throw new MiyousheError(
-        json.retcode ?? -1,
-        `查询扫码状态失败：${json.message ?? "无返回"}`,
-        "api"
-      );
-    }
-    const status = json.data?.status ? String(json.data.status) : "Created";
-    if (status !== "Confirmed") return { status };
-    const cookie = cookieFromSetCookie(res.headers);
-    if (!cookie) {
-      throw new MiyousheError(-1, "扫码已确认，但响应里没有 Set-Cookie", "api");
-    }
-    return {
-      status,
-      cookie,
-      uid: json.data?.user_info?.aid ? String(json.data.user_info.aid) : "",
-    };
-  }
-
-  function cookieFromSetCookie(headers: string): string {
-    const wanted = [
-      "ltuid_v2",
-      "ltoken_v2",
-      "ltmid_v2",
-      "ltuid",
-      "ltoken",
-      "ltmid",
-      "account_id_v2",
-      "account_id",
-      "cookie_token_v2",
-      "cookie_token",
-    ];
-    const jar = new Map<string, string>();
-    for (const line of headers.split(/\r?\n/)) {
-      const match = /^set-cookie:\s*(.*)$/i.exec(line.trim());
-      if (!match) continue;
-      const first = match[1].split(";")[0];
-      const index = first.indexOf("=");
-      if (index <= 0) continue;
-      const name = first.slice(0, index).trim();
-      const value = first.slice(index + 1).trim();
-      if (!wanted.includes(name) || !value) continue;
-      jar.set(name, value);
-    }
-    return [...jar.entries()]
-      .map(([name, value]) => `${name}=${value}`)
-      .join("; ");
-  }
-
-  let lastRiskPathValue = "";
-
   async function send<T>(
     cookie: string,
     request: Omit<HttpRequest, "headers"> & {
@@ -588,16 +472,6 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     if (typeof envelope.retcode !== "number") {
       throw new MiyousheError(-1, "米游社返回了异常数据", "api");
     }
-    if ([1034, 10035, 5003, 10041, 10306].includes(envelope.retcode)) {
-      try {
-        lastRiskPathValue = new URL(request.url).pathname.replace(
-          /^\/game_record\/app/,
-          ""
-        );
-      } catch {
-        lastRiskPathValue = "";
-      }
-    }
     return envelope;
   }
 
@@ -618,96 +492,6 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
         map["account_id_v2"] ||
         map["ltuid_v2"]
     );
-  }
-
-  // A 1034 means miHoYo wants a geetest challenge solved *for this exact
-  // endpoint path*. Tokens are short-lived and purpose-specific (Snap.Hutao
-  // keeps them per `x-rpc-challenge_path`), so they only live in memory.
-  const challengeTokens = new Map<string, string>();
-
-  function challengePathOf(path: string): string {
-    if (path.startsWith("http")) return path;
-    return `${RECORD_URL}${path}`;
-  }
-
-  function challengeHeadersFor(path: string): Record<string, string> {
-    return {
-      "x-rpc-challenge_game": "2",
-      "x-rpc-challenge_path": challengePathOf(path),
-    };
-  }
-
-  /** Step 1: ask miHoYo for a geetest task for `path`. */
-  async function createVerification(
-    cookie: string,
-    path: string
-  ): Promise<{ gt: string; challenge: string; newCaptcha: boolean }> {
-    const query = { is_high: "true" };
-    const ds = generateDs({ salt: CN_DS_SALT, query });
-    const envelope = await send<{
-      gt?: string;
-      challenge?: string;
-      new_captcha?: number;
-    }>(cookie, {
-      method: "GET",
-      url: `${RECORD_URL}/card/wapi/createVerification${queryString(query)}`,
-      headers: {
-        ...(await recordHeaders(cookie, ds, path)),
-        ...challengeHeadersFor(path),
-      },
-    });
-    const data = assertOk(envelope, { context: "申请安全验证" });
-    const gt = String(data?.gt ?? "");
-    const challenge = String(data?.challenge ?? "");
-    if (!gt || !challenge) {
-      throw new MiyousheError(
-        -1,
-        "米游社没有返回验证参数（gt/challenge 为空）",
-        "risk"
-      );
-    }
-    return { gt, challenge, newCaptcha: data?.new_captcha === 1 };
-  }
-
-  /** Step 3: hand the solved validate back; the reply carries the token. */
-  async function verifyVerificationRaw(
-    cookie: string,
-    path: string,
-    payload: Record<string, unknown>
-  ): Promise<string> {
-    const body = pythonJson(payload);
-    const envelope = await send<{ challenge?: string }>(cookie, {
-      method: "POST",
-      url: `${RECORD_URL}/card/wapi/verifyVerification`,
-      body,
-      headers: {
-        ...(await recordHeaders(
-          cookie,
-          generateDs({ salt: CN_DS_SALT, body: payload }),
-          path
-        )),
-        ...challengeHeadersFor(path),
-      },
-    });
-    const data = assertOk(envelope, { context: "提交安全验证" });
-    const token = String(data?.challenge ?? "");
-    if (!token) {
-      throw new MiyousheError(
-        -1,
-        "验证已提交，但没有拿到 x-rpc-challenge",
-        "risk"
-      );
-    }
-    challengeTokens.set(challengePathOf(path), token);
-    return token;
-  }
-
-  async function verifyVerification(
-    cookie: string,
-    path: string,
-    payload: { challenge: string; validate: string; seccode?: string }
-  ): Promise<string> {
-    return verifyVerificationRaw(cookie, path, { ...payload });
   }
 
   async function recordHeaders(
@@ -732,8 +516,6 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
       Accept: "application/json",
     };
     if (fp) headers["x-rpc-device_fp"] = fp;
-    const token = challengeTokens.get(challengePathOf(path));
-    if (token) headers["x-rpc-challenge"] = token;
     return headers;
   }
 
@@ -1222,114 +1004,143 @@ export function createMiyousheClient(http: HttpClient = curlHttp) {
     return accountIdFromCookie(cookie);
   }
 
+  const PASSPORT_AUTH_URL = "https://passport-api.mihoyo.com/account/auth/api";
+  const PASSPORT_DS_SALT = "IZPgfb0dRPtBeLuFkdDznSZ6f4wWt6y2";
+
+  function mergeCookie(
+    cookie: string,
+    updates: Record<string, string | undefined>
+  ): string {
+    const map = parseCookie(cookie);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) map[key] = value;
+    }
+    return Object.entries(map)
+      .map(([key, value]) => `${key}=${value}`)
+      .join("; ");
+  }
+
+  /** Renew CookieToken from the SToken issued by the official passport. */
+  async function refreshCookieToken(cookie: string): Promise<string> {
+    const map = parseCookie(cookie);
+    const stoken = map["stoken"];
+    const uid =
+      map["stuid"] ||
+      map["login_uid"] ||
+      map["ltuid_v2"] ||
+      map["ltuid"] ||
+      map["account_id_v2"] ||
+      map["account_id"];
+    if (!stoken || !uid) return cookie;
+
+    const envelope = await send<{ uid?: string; cookie_token?: string }>(
+      cookie,
+      {
+        method: "POST",
+        url: `${PASSPORT_AUTH_URL}/getCookieAccountInfoBySToken`,
+        headers: {
+          DS: generateDs1(PASSPORT_DS_SALT),
+          "x-rpc-app_id": CN_APP_ID,
+          "x-rpc-app_version": RECORD_APP_VERSION,
+          "x-rpc-client_type": "4",
+          "User-Agent": `Mozilla/5.0 miHoYoBBS/${RECORD_APP_VERSION}`,
+        },
+      }
+    );
+    const data = assertOk(envelope, { context: "更新 CookieToken" });
+    if (!data?.cookie_token) {
+      throw new MiyousheError(
+        -100,
+        "通行证已登录，但米哈游没有返回 CookieToken",
+        "cookie"
+      );
+    }
+    return mergeCookie(cookie, {
+      stuid: uid,
+      account_id: uid,
+      cookie_token: data.cookie_token,
+    });
+  }
+
   /**
-   * The native login window logs into user.mihoyo.com, where the short-lived
-   * `login_ticket` and `login_uid` cookies are available. Exchange them for a
-   * regular `ltoken`/`stoken` pair, which the game-record APIs accept.
+   * Official passport flow:
+   * login-platform?token_type=1 -> SToken + login_ticket
+   * login_ticket -> LToken (when the server still returns it)
+   * SToken -> renewable CookieToken.
+   * Existing LToken/CookieToken v2 values from WKWebView are preserved.
    */
   async function exchangeLoginTicket(cookie: string): Promise<string> {
     const map = parseCookie(cookie);
     const loginTicket = map["login_ticket"];
     const loginUid =
       map["login_uid"] ||
+      map["stuid"] ||
       map["ltuid_v2"] ||
       map["ltuid"] ||
       map["account_id_v2"] ||
       map["account_id"];
+    let result = cookie;
 
-    // The passport login window usually lands a v2 Cookie set directly, which
-    // the record APIs accept as-is. Only exchange when a login_ticket is
-    // available, because the v1 pair is the better-tested path.
-    if (!loginTicket) {
-      if (
-        map["ltoken_v2"] ||
-        map["ltoken"] ||
-        map["cookie_token_v2"] ||
-        map["cookie_token"]
-      ) {
-        return cookie;
-      }
-      const names = Object.keys(map).sort().join(", ");
+    if (loginTicket && loginUid) {
+      const query = {
+        login_ticket: loginTicket,
+        token_types: 3,
+        uid: loginUid,
+      };
+      const ds = generateDs({ salt: CN_DS_SALT, query });
+      const envelope = await send<{
+        list?: { name?: string; token?: string }[];
+      }>(cookie, {
+        method: "GET",
+        url: `${TAKUMI_URL}/auth/api/getMultiTokenByLoginTicket${queryString(
+          query
+        )}`,
+        headers: {
+          ...(await recordHeaders(cookie, ds)),
+          "x-rpc-app_id": CN_APP_ID,
+          "X-Requested-With": "com.mihoyo.hyperion",
+        },
+      });
+      const data = assertOk(envelope, { context: "读取登录凭证" });
+      const tokens = data?.list ?? [];
+      const ltoken = tokens.find(item => item.name === "ltoken")?.token;
+      const stoken = tokens.find(item => item.name === "stoken")?.token;
+      result = mergeCookie(result, {
+        ltoken,
+        stoken,
+        ltuid: loginUid,
+        stuid: loginUid,
+        account_id: loginUid,
+      });
+    }
+
+    const current = parseCookie(result);
+    if (
+      !current["stoken"] &&
+      !current["ltoken_v2"] &&
+      !current["ltoken"] &&
+      !current["cookie_token_v2"] &&
+      !current["cookie_token"]
+    ) {
+      const names = Object.keys(current).sort().join(", ");
       throw new MiyousheError(
         -100,
-        `登录窗口只拿到了这些 Cookie：${
-          names || "空"
-        }。没有 ltoken 或 cookie_token，请确认登录完成后再点“完成，读取 Cookie”。`,
+        `通行证登录没有返回可用凭证（${names || "空"}）`,
         "cookie"
       );
     }
-    if (!loginUid) {
-      const names = Object.keys(map).sort().join(", ");
-      throw new MiyousheError(
-        -100,
-        `登录窗口只拿到了这些 Cookie：${
-          names || "空"
-        }。没有 login_uid，请确认登录完成后再点“完成，读取 Cookie”。`,
-        "cookie"
-      );
-    }
 
-    const query = {
-      login_ticket: loginTicket,
-      token_types: 3,
-      uid: loginUid,
-    };
-    const ds = generateDs({ salt: CN_DS_SALT, query });
-    const headers = {
-      ...(await recordHeaders(cookie, ds)),
-      "x-rpc-app_id": "bll8iq97cem8",
-      "X-Requested-With": "com.mihoyo.hyperion",
-    };
-    const envelope = await send<{
-      list?: { name?: string; token?: string }[];
-    }>(cookie, {
-      method: "GET",
-      url: `${TAKUMI_URL}/auth/api/getMultiTokenByLoginTicket${queryString(
-        query
-      )}`,
-      headers,
+    result = mergeCookie(result, {
+      account_id: loginUid,
+      stuid: current["stoken"] ? loginUid : undefined,
     });
-    const data = assertOk(envelope, { context: "读取登录凭证" });
-    const tokens = data?.list ?? [];
-    const ltoken = tokens.find(item => item.name === "ltoken")?.token;
-    const stoken = tokens.find(item => item.name === "stoken")?.token;
-    if (!ltoken) {
-      throw new MiyousheError(
-        -100,
-        "米哈游账号中心没有返回 ltoken，请退出登录后重新登录再试。",
-        "cookie"
-      );
+    if (parseCookie(result)["stoken"]) {
+      result = await refreshCookieToken(result);
     }
-
-    const passthrough = Object.entries(map).filter(
-      ([key]) =>
-        ![
-          "login_ticket",
-          "login_uid",
-          "stuid",
-          "stoken",
-          "ltuid",
-          "ltoken",
-        ].includes(key)
-    );
-    const parts = [
-      ...passthrough.map(([key, value]) => `${key}=${value}`),
-      `stuid=${loginUid}`,
-      ...(stoken ? [`stoken=${stoken}`] : []),
-      `ltuid=${loginUid}`,
-      `ltoken=${ltoken}`,
-    ];
-    return parts.join("; ");
+    return result;
   }
 
   return {
-    createVerification,
-    verifyVerification,
-    verifyVerificationRaw,
-    lastRiskPath: () => lastRiskPathValue,
-    createQrLogin,
-    queryQrLogin,
-    qrSvg: (url: string) => toSvg(url, { scale: 6, margin: 2 }),
     discoverRoles,
     getGenshinCharacters,
     getStarRailCharacters,

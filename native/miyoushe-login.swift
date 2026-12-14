@@ -308,8 +308,8 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
                 }
 
                 let authNames = [
-                    "login_ticket", "ltoken", "ltoken_v2",
-                    "cookie_token", "cookie_token_v2",
+                    "login_ticket", "stoken", "stuid",
+                    "ltoken", "ltoken_v2", "cookie_token", "cookie_token_v2",
                 ]
                 let hasAuth = authNames.contains { values[$0] != nil }
                 if !hasAuth, attempt < 8 {

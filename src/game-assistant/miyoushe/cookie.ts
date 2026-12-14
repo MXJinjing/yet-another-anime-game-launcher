@@ -47,6 +47,8 @@ export function validateCookie(input: string): string | undefined {
 export function accountIdFromCookie(input: string): string | undefined {
   const map = parseCookie(input);
   const candidates = [
+    map["stuid"],
+    map["login_uid"],
     map["ltuid_v2"],
     map["account_id_v2"],
     map["ltuid"],
