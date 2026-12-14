@@ -1,0 +1,34 @@
+name: Build Record Helper
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "native/miyoushe-record.swift"
+      - "scripts/stage-record-helper.sh"
+      - ".github/workflows/record-helper-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build arm64 helper
+        run: bash scripts/stage-record-helper.sh "$PWD" arm64
+
+      - name: Build x64 helper
+        run: bash scripts/stage-record-helper.sh "$PWD" x64
+
+      - name: Upload helpers
+        uses: actions/upload-artifact@v4
+        with:
+          name: yaaglm-record-helper
+          path: |
+            sidecar/arm64/yaaglm-record
+            sidecar/x64/yaaglm-record
