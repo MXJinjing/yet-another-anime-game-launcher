@@ -45,7 +45,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v33-20261215";
+const GA_BUILD = "v34-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -69,35 +69,7 @@ function webviewUserAgent(appVersion: string) {
   );
 }
 
-type StoredFingerprint = { fp: string; at: number };
-
 let deviceFpCache = "";
-let deviceFpAt = 0;
-const DEVICE_FP_TTL = 30 * 24 * 60 * 60 * 1000;
-const DEVICE_FP_KEY = "yaaglm.ga.device_fp.v2";
-
-function readStoredFp(): StoredFingerprint | null {
-  try {
-    const raw = localStorage.getItem(DEVICE_FP_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredFingerprint;
-    if (!parsed?.fp) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function storeFp(fp: string) {
-  try {
-    localStorage.setItem(
-      DEVICE_FP_KEY,
-      JSON.stringify({ fp, at: Date.now() } satisfies StoredFingerprint)
-    );
-  } catch {
-    /* storage unavailable, keep it in memory */
-  }
-}
 
 function randomUpper(length: number): string {
   const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -178,15 +150,9 @@ function deviceFpExtensions(): string {
  * first run, and the answer persisted so every launch looks like one device.
  */
 async function ensureDeviceFp(): Promise<string> {
-  if (deviceFpCache && Date.now() - deviceFpAt < DEVICE_FP_TTL) {
-    return deviceFpCache;
-  }
-  const stored = readStoredFp();
-  if (stored && Date.now() - stored.at < DEVICE_FP_TTL) {
-    deviceFpCache = stored.fp;
-    deviceFpAt = stored.at;
-    return stored.fp;
-  }
+  // No localStorage key and no TTL: the fingerprint is minted once per app
+  // session and then reused by every request until the launcher quits.
+  if (deviceFpCache) return deviceFpCache;
   const url = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
   const body = JSON.stringify({
     device_id: randomHex(16),
@@ -279,8 +245,6 @@ async function ensureDeviceFp(): Promise<string> {
       return "";
     }
     deviceFpCache = fp;
-    deviceFpAt = Date.now();
-    storeFp(fp);
     return fp;
   } catch (error) {
     report(
