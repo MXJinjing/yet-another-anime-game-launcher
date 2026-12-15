@@ -43,9 +43,10 @@ function isRiskRetcode(retcode: number): boolean {
 const CN_APP_ID = "bll8iq97cem8";
 const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
+const RECORD_TOOL_VERSION = "v5.0.1-ys";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v36-20261215";
+const GA_BUILD = "v37-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -775,8 +776,11 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
   const challengeTokens = new Map<string, string>();
 
   function challengePathOf(path: string): string {
-    if (path.startsWith("http")) return path;
-    return `${RECORD_URL}${path}`;
+    // paimon-toolbox sends the bare route the challenge was issued for, and
+    // the gate compares it byte for byte: an absolute URL answers 10306.
+    if (path.startsWith("/game_record/app")) return path;
+    if (path.startsWith(RECORD_URL)) return path.slice(RECORD_URL.length);
+    return `/game_record/app${path}`;
   }
 
   /**
@@ -901,6 +905,10 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       "x-rpc-device_id": currentDeviceId(),
       Referer: "https://webstatic.mihoyo.com",
     };
+    if (path === "/genshin/api/dailyNote" || path === "/genshin/api/index") {
+      // paimon-toolbox ships this (sic) header on the daily-note pair.
+      headers["x-rpc-tool_verison"] = RECORD_TOOL_VERSION;
+    }
     const token =
       challengeTokens.get(challengePathOf(path)) ??
       challengeTokens.get(path.startsWith("/hkrpg") ? "starrail" : "genshin");
