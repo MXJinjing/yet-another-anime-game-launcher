@@ -45,7 +45,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v28-20261215";
+const GA_BUILD = "v29-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -69,22 +69,31 @@ function webviewUserAgent(appVersion: string) {
   );
 }
 
+type StoredFingerprint = { fp: string; at: number };
+
 let deviceFpCache = "";
 let deviceFpAt = 0;
 const DEVICE_FP_TTL = 30 * 24 * 60 * 60 * 1000;
-const DEVICE_FP_KEY = "yaaglm.ga.device_fp.v1";
+const DEVICE_FP_KEY = "yaaglm.ga.device_fp.v2";
 
-function readStoredFp(): string {
+function readStoredFp(): StoredFingerprint | null {
   try {
-    return localStorage.getItem(DEVICE_FP_KEY) ?? "";
+    const raw = localStorage.getItem(DEVICE_FP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredFingerprint;
+    if (!parsed?.fp) return null;
+    return parsed;
   } catch {
-    return "";
+    return null;
   }
 }
 
-function storeFp(value: string) {
+function storeFp(fp: string) {
   try {
-    localStorage.setItem(DEVICE_FP_KEY, value);
+    localStorage.setItem(
+      DEVICE_FP_KEY,
+      JSON.stringify({ fp, at: Date.now() } satisfies StoredFingerprint)
+    );
   } catch {
     /* storage unavailable, keep it in memory */
   }
@@ -173,122 +182,113 @@ async function ensureDeviceFp(): Promise<string> {
     return deviceFpCache;
   }
   const stored = readStoredFp();
-  if (stored) {
-    deviceFpCache = stored;
-    deviceFpAt = Date.now();
-    return stored;
+  if (stored && Date.now() - stored.at < DEVICE_FP_TTL) {
+    deviceFpCache = stored.fp;
+    deviceFpAt = stored.at;
+    return stored.fp;
   }
-  const seed = randomHex(13);
-  // A device fingerprint is just an opaque 13-hex id; when the mint endpoint
-  // is unreachable, mint one locally and keep it, so the record APIs still
-  // see a stable device instead of none at all.
-  const fallback = () => {
-    deviceFpCache = seed;
-    deviceFpAt = Date.now();
-    storeFp(seed);
-    return seed;
-  };
+  const url = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
   const body = JSON.stringify({
     device_id: randomHex(16),
     bbs_device_id: currentDeviceId(),
     seed_id: randomUuid(),
     seed_time: String(Date.now()),
     platform: "2",
-    device_fp: seed,
+    device_fp: randomHex(13),
     app_name: "bbs_cn",
     ext_fields: deviceFpExtensions(),
   });
-  const url = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
-  // The body is long JSON full of quotes and backslashes; handing it to the
-  // shell inline makes curl exit non-zero, so write it to a temp file and let
-  // curl read it with --data-binary.
-  let bodyPath = "";
+  const headers = {
+    Accept: "application/json",
+    "Content-Type": "application/json; charset=utf-8",
+    "User-Agent": CN_BBS_UA,
+  };
+  const report = (
+    retcode: number | string,
+    message: string,
+    dataHead: string
+  ) =>
+    pushDiag({
+      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      path: "device-fp/getFp",
+      method: "POST",
+      appVersion: "-",
+      clientType: "-",
+      retcode,
+      message,
+      dataHead,
+    });
   try {
-    const temp = await Neutralino.os.getPath("cache");
-    bodyPath = `${temp}/yaaglm-device-fp.json`;
-    await Neutralino.filesystem.writeFile(bodyPath, body);
-  } catch {
-    bodyPath = "";
-  }
-
-  const segments: string[] = [
-    "curl",
-    "-sS",
-    "--compressed",
-    "--max-time",
-    "20",
-    "--connect-timeout",
-    "8",
-    "-X",
-    "POST",
-    "-H",
-    "Accept: application/json",
-    "-H",
-    "Content-Type: application/json; charset=utf-8",
-    "-H",
-    `User-Agent: ${CN_BBS_UA}`,
-  ];
-  if (bodyPath) {
-    segments.push("--data-binary", `@${bodyPath}`);
-  } else {
-    segments.push("--data-raw", body);
-  }
-  segments.push(url);
-
-  try {
-    const result = await Neutralino.os.execCommand(build(segments), {});
-    if (result.exitCode !== 0) {
-      pushDiag({
-        time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-        path: "device-fp/getFp",
-        method: "POST",
-        appVersion: "-",
-        clientType: "-",
-        retcode: `curl-${result.exitCode}`,
-        message:
-          String(result.stdErr ?? "")
-            .trim()
-            .slice(0, 180) || "curl 执行失败",
-        dataHead: bodyPath,
-      });
-      return fallback();
+    let text: string;
+    try {
+      text = await nativeHttp({ method: "POST", url, headers, body });
+    } catch (nativeError) {
+      // The launcher blackholes a few telemetry hosts in /etc/hosts; ask for
+      // this one over DNS-over-HTTPS so a stale entry cannot hide it.
+      const cache = await Neutralino.os.getPath("cache");
+      const bodyPath = `${cache}/yaaglm-device-fp.json`;
+      await Neutralino.filesystem.writeFile(bodyPath, body);
+      const result = await Neutralino.os.execCommand(
+        build([
+          "curl",
+          "-sS",
+          "--compressed",
+          "--max-time",
+          "20",
+          "--connect-timeout",
+          "8",
+          "--doh-url",
+          "https://doh.pub/dns-query",
+          "-X",
+          "POST",
+          "-H",
+          "Accept: application/json",
+          "-H",
+          "Content-Type: application/json; charset=utf-8",
+          "-H",
+          `User-Agent: ${CN_BBS_UA}`,
+          "--data-binary",
+          `@${bodyPath}`,
+          url,
+        ]),
+        {}
+      );
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `${
+            nativeError instanceof Error ? nativeError.message : nativeError
+          } / ${
+            String(result.stdErr ?? "").trim() || `curl ${result.exitCode}`
+          }`
+        );
+      }
+      text = String(result.stdOut ?? "");
     }
-    const text = String(result.stdOut ?? "").trim();
     const json = JSON.parse(text) as {
       retcode?: number;
       message?: string;
       data?: { device_fp?: string };
     };
     const fp = String(json.data?.device_fp ?? "").trim();
-    if (fp) {
-      deviceFpCache = fp;
-      deviceFpAt = Date.now();
-      storeFp(fp);
-      return fp;
+    if (!fp) {
+      report(
+        json.retcode ?? "fp-none",
+        json.message ?? "响应里没有 device_fp",
+        text.slice(0, 200)
+      );
+      return "";
     }
-    pushDiag({
-      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      path: "device-fp/getFp",
-      method: "POST",
-      appVersion: "-",
-      clientType: "-",
-      retcode: json.retcode ?? "fp-none",
-      message: json.message ?? "响应里没有 device_fp",
-      dataHead: text.slice(0, 200),
-    });
-    return fallback();
+    deviceFpCache = fp;
+    deviceFpAt = Date.now();
+    storeFp(fp);
+    return fp;
   } catch (error) {
-    pushDiag({
-      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      path: "device-fp/getFp",
-      method: "POST",
-      appVersion: "-",
-      clientType: "-",
-      retcode: "fp-error",
-      message: error instanceof Error ? error.message : String(error),
-      dataHead: "",
-    });
-    return fallback();
+    report(
+      "fp-error",
+      error instanceof Error ? error.message : String(error),
+      ""
+    );
+    return "";
   }
 }
 
@@ -902,34 +902,33 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
   }
 
   /**
-   * The record APIs wear the exact identity the daily check-in uses, because
-   * that is the only request shape miHoYo still answers for these accounts:
-   * the Android webview UA, a per-request device id, `x-rpc-signgame`, the
-   * whole Cookie (v1 and v2 fields together) and *no* device fingerprint.
-   * The previous macOS BBS identity plus the locally invented `x-rpc-device_fp`
-   * is what answered 5003/10041 on every read.
+   * The header set paimon-toolbox calls its "live-verified game-record
+   * contract": a macOS BBS client on 2.95.1, one persisted device id, the v2
+   * Cookie only, `webstatic` Referer, and the device fingerprint when the mint
+   * endpoint answered. `useFp = false` retries without the fingerprint for the
+   * case where miHoYo dislikes a freshly minted one.
    */
   async function recordHeaders(
     cookie: string,
     ds: string,
     path = "",
-    appVersion: string = SIGN_APP_VERSION
+    useFp = true
   ): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
       Accept: "application/json",
-      Cookie: cookie,
+      "Content-Type": "application/json; charset=utf-8",
+      Cookie: recordCookieHeader(cookie),
       DS: ds,
-      "User-Agent": webviewUserAgent(appVersion),
-      "x-rpc-app_version": appVersion,
+      "User-Agent": CN_BBS_UA,
+      "x-rpc-app_version": RECORD_APP_VERSION,
       "x-rpc-client_type": "5",
-      "x-rpc-device_id": randomDeviceId(),
-      "x-rpc-device_model": accountIdFromCookie(cookie) ?? "",
-      "x-rpc-sys_version": "12",
-      "x-rpc-platform": "android",
-      "x-rpc-channel": CN_APP_CHANNEL,
-      "x-rpc-language": "zh-cn",
-      "x-rpc-signgame": path.startsWith("/hkrpg") ? "hkrpg" : "hk4e",
+      "x-rpc-device_id": currentDeviceId(),
+      Referer: "https://webstatic.mihoyo.com",
     };
+    if (useFp) {
+      const fp = await ensureDeviceFp();
+      if (fp) headers["x-rpc-device_fp"] = fp;
+    }
     const token = challengeTokens.get(challengePathOf(path));
     if (token) headers["x-rpc-challenge"] = token;
     return headers;
@@ -941,23 +940,23 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
     path: string,
     dsFor: (salt: string) => string
   ): Promise<ApiEnvelope<T>> {
-    // Two identities, same request. The first is the one the daily check-in
-    // uses (which miHoYo answers today); if it still comes back as a risk
-    // code, retry as the 2.11.1 client that `xV8v4Qu54…` was minted for.
-    const identities = [SIGN_APP_VERSION, "2.11.1"];
+    // First with the device fingerprint, then without it: a fresh fingerprint
+    // occasionally reads as a new client, and the plain header set is what the
+    // reference clients fall back to.
+    const passes = [true, false];
     let last: ApiEnvelope<T> | undefined;
-    for (const appVersion of identities) {
-      const envelope = await send<T>(cookie, {
-        ...request,
-        headers: await recordHeaders(
-          cookie,
-          dsFor(CN_DS_SALT),
-          path,
-          appVersion
-        ),
-      });
+    for (const useFp of passes) {
+      const headers = await recordHeaders(
+        cookie,
+        dsFor(CN_DS_SALT),
+        path,
+        useFp
+      );
+      const sentFp = headers["x-rpc-device_fp"] !== undefined;
+      const envelope = await send<T>(cookie, { ...request, headers });
       if (!isRiskRetcode(envelope.retcode)) return envelope;
       last = envelope;
+      if (!sentFp) break;
     }
     return last as ApiEnvelope<T>;
   }
