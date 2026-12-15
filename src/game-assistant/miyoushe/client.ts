@@ -46,7 +46,7 @@ const RECORD_APP_VERSION = "2.95.1";
 const RECORD_TOOL_VERSION = "v5.0.1-ys";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v38-20261215";
+const GA_BUILD = "v39-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -70,7 +70,40 @@ function webviewUserAgent(appVersion: string) {
   );
 }
 
+type StoredFingerprint = { fp: string; at: number };
+
 let deviceFpCache = "";
+const DEVICE_FP_KEY = "yaaglm.ga.device_fp";
+const DEVICE_FP_LEGACY_KEYS = [
+  "yaaglm.ga.device_fp.v2",
+  "yaaglm.ga.device_fp.v1",
+];
+
+/** Reads the one device identity this install has ever used, oldest key first. */
+function readStoredFp(): StoredFingerprint | null {
+  for (const key of [...DEVICE_FP_LEGACY_KEYS, DEVICE_FP_KEY]) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as StoredFingerprint;
+      if (parsed?.fp) return parsed;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return null;
+}
+
+function storeFp(fp: string) {
+  try {
+    localStorage.setItem(
+      DEVICE_FP_KEY,
+      JSON.stringify({ fp, at: Date.now() } satisfies StoredFingerprint)
+    );
+  } catch {
+    /* storage unavailable, keep it in memory */
+  }
+}
 
 function randomUpper(length: number): string {
   const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -151,9 +184,14 @@ function deviceFpExtensions(): string {
  * first run, and the answer persisted so every launch looks like one device.
  */
 async function ensureDeviceFp(): Promise<string> {
-  // No localStorage key and no TTL: the fingerprint is minted once per app
-  // session and then reused by every request until the launcher quits.
+  // One fingerprint per install, for the life of the install: a new one reads
+  // as a new device and the gate answers 5003.
   if (deviceFpCache) return deviceFpCache;
+  const stored = readStoredFp();
+  if (stored) {
+    deviceFpCache = stored.fp;
+    return stored.fp;
+  }
   const url = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
   const body = JSON.stringify({
     device_id: randomHex(16),
@@ -246,6 +284,7 @@ async function ensureDeviceFp(): Promise<string> {
       return "";
     }
     deviceFpCache = fp;
+    storeFp(fp);
     return fp;
   } catch (error) {
     report(
@@ -907,6 +946,11 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       // paimon-toolbox ships this (sic) header on the daily-note pair.
       headers["x-rpc-tool_verison"] = RECORD_TOOL_VERSION;
     }
+    // paimon-toolbox stamps the fingerprint on every record call, the card
+    // challenge pair included: the proof is bound to the device that asked
+    // for the challenge.
+    const fp = await ensureDeviceFp();
+    if (fp) headers["x-rpc-device_fp"] = fp;
     const token =
       challengeTokens.get(challengePathOf(path)) ??
       challengeTokens.get(path.startsWith("/hkrpg") ? "starrail" : "genshin");
