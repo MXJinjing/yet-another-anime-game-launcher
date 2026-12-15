@@ -45,7 +45,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v35-20261215";
+const GA_BUILD = "v36-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -882,15 +882,13 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
   /**
    * The header set paimon-toolbox calls its "live-verified game-record
    * contract": a macOS BBS client on 2.95.1, one persisted device id, the v2
-   * Cookie only, `webstatic` Referer, and the device fingerprint when the mint
-   * endpoint answered. `useFp = false` retries without the fingerprint for the
-   * case where miHoYo dislikes a freshly minted one.
+   * Cookie only and a `webstatic` Referer. No `x-rpc-device_fp` is sent: every
+   * fingerprint we minted read as an unknown machine and drew 5003/10306.
    */
   async function recordHeaders(
     cookie: string,
     ds: string,
-    path = "",
-    useFp = true
+    path = ""
   ): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -903,10 +901,6 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       "x-rpc-device_id": currentDeviceId(),
       Referer: "https://webstatic.mihoyo.com",
     };
-    if (useFp) {
-      const fp = await ensureDeviceFp();
-      if (fp) headers["x-rpc-device_fp"] = fp;
-    }
     const token =
       challengeTokens.get(challengePathOf(path)) ??
       challengeTokens.get(path.startsWith("/hkrpg") ? "starrail" : "genshin");
@@ -920,25 +914,10 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
     path: string,
     dsFor: (salt: string) => string
   ): Promise<ApiEnvelope<T>> {
-    // First with the device fingerprint, then without it: a fresh fingerprint
-    // occasionally reads as a new client, and the plain header set is what the
-    // reference clients fall back to.
-    const passes = [true, false];
-    let last: ApiEnvelope<T> | undefined;
-    for (const useFp of passes) {
-      const headers = await recordHeaders(
-        cookie,
-        dsFor(CN_DS_SALT),
-        path,
-        useFp
-      );
-      const sentFp = headers["x-rpc-device_fp"] !== undefined;
-      const envelope = await send<T>(cookie, { ...request, headers });
-      if (!isRiskRetcode(envelope.retcode)) return envelope;
-      last = envelope;
-      if (!sentFp) break;
-    }
-    return last as ApiEnvelope<T>;
+    // No device fingerprint at all: the record APIs answer on the plain cookie
+    // plus signature set, and every fp we minted looked like a new machine.
+    const headers = await recordHeaders(cookie, dsFor(CN_DS_SALT), path);
+    return send<T>(cookie, { ...request, headers });
   }
 
   /**
