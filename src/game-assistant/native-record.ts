@@ -67,9 +67,59 @@ function run(argv) {
   return body;
 }`;
 
-export const transportState: { value: "native" | "curl" } = {
+export const transportState: { value: "helper" | "osascript" | "curl" } = {
   value: "curl",
 };
+
+let helperPath: string | undefined;
+let helperReady: boolean | undefined;
+
+/** True when the packaged helper binary can be used as the transport. */
+async function recordHelperAvailable(): Promise<boolean> {
+  if (helperReady !== undefined) return helperReady;
+  try {
+    const { resolveSidecarPath } = await import(
+      "../platform/neutralino/sidecar"
+    );
+    const path = await resolveSidecarPath("yaaglm-record");
+    await Neutralino.filesystem.getStats(path);
+    helperPath = path;
+    helperReady = true;
+  } catch {
+    helperReady = false;
+  }
+  return helperReady;
+}
+
+/**
+ * Sends one request through the codesigned helper's URLSession. Same stack as
+ * `osascript`, but the process is ours: no ObjC bridge, no AppleScript runtime,
+ * and the binary carries the same ad-hoc signature as the rest of the app.
+ */
+async function helperHttp(request: HttpRequest): Promise<string> {
+  const cache = await Neutralino.os.getPath("cache");
+  const specPath = `${cache}/yaaglm-helper-request.json`;
+  await Neutralino.filesystem.writeFile(
+    specPath,
+    JSON.stringify({
+      method: request.method,
+      url: request.url,
+      headers: request.headers ?? {},
+      body: request.body ?? null,
+    })
+  );
+  await Neutralino.os.execCommand(`chmod 600 "${specPath}"`, {});
+  const result = await Neutralino.os.execCommand(
+    `"${helperPath}" --http "${specPath}"`,
+    {}
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(
+      String(result.stdErr ?? "").trim() || `helper ${result.exitCode}`
+    );
+  }
+  return String(result.stdOut ?? "");
+}
 
 let transportReady: boolean | undefined;
 let captchaReady: boolean | undefined;
@@ -114,6 +164,15 @@ async function ensureScript(): Promise<string> {
 }
 
 export const nativeHttp: HttpClient = async (request: HttpRequest) => {
+  if (await recordHelperAvailable()) {
+    try {
+      const body = await helperHttp(request);
+      transportState.value = "helper";
+      return body;
+    } catch {
+      /* fall through to osascript */
+    }
+  }
   const script = await ensureScript();
   const cache = await Neutralino.os.getPath("cache");
   const specPath = `${cache}/yaaglm-request.json`;
@@ -135,6 +194,7 @@ export const nativeHttp: HttpClient = async (request: HttpRequest) => {
     const reason = String(result.stdErr ?? "").trim();
     throw new Error(reason || `原生请求失败（${result.exitCode}）`);
   }
+  transportState.value = "osascript";
   return String(result.stdOut ?? "");
 };
 

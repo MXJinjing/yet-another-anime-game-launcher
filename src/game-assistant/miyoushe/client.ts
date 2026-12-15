@@ -46,7 +46,7 @@ const RECORD_APP_VERSION = "2.95.1";
 const RECORD_TOOL_VERSION = "v5.0.1-ys";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v37-20261215";
+const GA_BUILD = "v38-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -650,9 +650,7 @@ export function currentDeviceId(): string {
 const preferredHttp: HttpClient = async request => {
   if (await nativeRecordAvailable()) {
     try {
-      const body = await nativeHttp(request);
-      transportState.value = "native";
-      return body;
+      return await nativeHttp(request);
     } catch (error) {
       pushDiag({
         time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
