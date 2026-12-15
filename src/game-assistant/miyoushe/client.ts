@@ -33,12 +33,19 @@ const CN_DS_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
 const CN_SIGN_DS_SALT = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
 // The CN app identifiers the record APIs expect when the Cookie comes from
 // the web passport (v2 tokens) instead of the v1 ltoken/stoken pair.
+/** Answers that only mean "solve a captcha first"; worth one more identity. */
+const RISK_RETCODES = [1034, 10035, 5003, 10041, 10306];
+
+function isRiskRetcode(retcode: number): boolean {
+  return RISK_RETCODES.includes(retcode);
+}
+
 const CN_APP_ID = "bll8iq97cem8";
 const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v27-20261215";
+const GA_BUILD = "v28-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -894,25 +901,35 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
     });
   }
 
-  /** The record API header set paimon-toolbox sends for CN. */
+  /**
+   * The record APIs wear the exact identity the daily check-in uses, because
+   * that is the only request shape miHoYo still answers for these accounts:
+   * the Android webview UA, a per-request device id, `x-rpc-signgame`, the
+   * whole Cookie (v1 and v2 fields together) and *no* device fingerprint.
+   * The previous macOS BBS identity plus the locally invented `x-rpc-device_fp`
+   * is what answered 5003/10041 on every read.
+   */
   async function recordHeaders(
     cookie: string,
     ds: string,
-    path = ""
+    path = "",
+    appVersion: string = SIGN_APP_VERSION
   ): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
       Accept: "application/json",
-      "Content-Type": "application/json; charset=utf-8",
-      Cookie: recordCookieHeader(cookie),
+      Cookie: cookie,
       DS: ds,
-      "User-Agent": CN_BBS_UA,
-      "x-rpc-app_version": RECORD_APP_VERSION,
+      "User-Agent": webviewUserAgent(appVersion),
+      "x-rpc-app_version": appVersion,
       "x-rpc-client_type": "5",
-      "x-rpc-device_id": currentDeviceId(),
-      Referer: "https://webstatic.mihoyo.com",
+      "x-rpc-device_id": randomDeviceId(),
+      "x-rpc-device_model": accountIdFromCookie(cookie) ?? "",
+      "x-rpc-sys_version": "12",
+      "x-rpc-platform": "android",
+      "x-rpc-channel": CN_APP_CHANNEL,
+      "x-rpc-language": "zh-cn",
+      "x-rpc-signgame": path.startsWith("/hkrpg") ? "hkrpg" : "hk4e",
     };
-    const fp = await ensureDeviceFp();
-    if (fp) headers["x-rpc-device_fp"] = fp;
     const token = challengeTokens.get(challengePathOf(path));
     if (token) headers["x-rpc-challenge"] = token;
     return headers;
@@ -924,10 +941,25 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
     path: string,
     dsFor: (salt: string) => string
   ): Promise<ApiEnvelope<T>> {
-    return send<T>(cookie, {
-      ...request,
-      headers: await recordHeaders(cookie, dsFor(CN_DS_SALT), path),
-    });
+    // Two identities, same request. The first is the one the daily check-in
+    // uses (which miHoYo answers today); if it still comes back as a risk
+    // code, retry as the 2.11.1 client that `xV8v4Qu54…` was minted for.
+    const identities = [SIGN_APP_VERSION, "2.11.1"];
+    let last: ApiEnvelope<T> | undefined;
+    for (const appVersion of identities) {
+      const envelope = await send<T>(cookie, {
+        ...request,
+        headers: await recordHeaders(
+          cookie,
+          dsFor(CN_DS_SALT),
+          path,
+          appVersion
+        ),
+      });
+      if (!isRiskRetcode(envelope.retcode)) return envelope;
+      last = envelope;
+    }
+    return last as ApiEnvelope<T>;
   }
 
   /**
