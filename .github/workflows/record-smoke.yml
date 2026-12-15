@@ -1,6 +1,9 @@
 name: Record Smoke
 
 on:
+  push:
+    paths:
+      - ".github/workflows/record-smoke.yml"
   workflow_dispatch:
     inputs:
       runner:
