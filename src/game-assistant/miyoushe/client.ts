@@ -45,7 +45,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v31-20261215";
+const GA_BUILD = "v32-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -74,7 +74,7 @@ type StoredFingerprint = { fp: string; at: number };
 let deviceFpCache = "";
 let deviceFpAt = 0;
 const DEVICE_FP_TTL = 30 * 24 * 60 * 60 * 1000;
-const DEVICE_FP_KEY = "yaaglm.ga.device_fp.v2";
+const DEVICE_FP_KEY = "yaaglm.ga.device_fp.v3";
 
 function readStoredFp(): StoredFingerprint | null {
   try {
