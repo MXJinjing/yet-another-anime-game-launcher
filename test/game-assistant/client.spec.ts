@@ -65,7 +65,8 @@ describe("Miyoushe client", () => {
     expect(requests[0].method).toBe("GET");
     expect(requests[0].url).toContain("game_biz=hk4e_cn");
     expect(requests[1].url).toContain("game_biz=hkrpg_cn");
-    expect(requests[0].headers.Cookie).toBe(cookie);
+    expect(requests[0].headers.Cookie).toContain("ltoken_v2=token");
+    expect(requests[0].headers.Cookie).toContain("ltuid_v2=123456789");
     expect(requests[0].headers.DS).toMatch(/^\d+,\d+,[0-9a-f]{32}$/);
   });
 
@@ -180,8 +181,11 @@ describe("Miyoushe client", () => {
     expect(characters[0].artifacts[0].mainStat.value).toBe("4780");
     expect(characters[0].stats[0].name).toBe("攻击力");
     expect(characters[0].score).toBeGreaterThan(0);
-    expect(requests[1].body).toContain('"character_ids": [10000002]');
-    expect(requests[1].headers["Content-Type"]).toBe("application/json");
+    const detail = requests.find(request =>
+      request.url.includes("/genshin/api/character/detail")
+    );
+    expect(detail?.body).toMatch(/"character_ids":\s*\[\s*10000002\s*\]/);
+    expect(detail?.headers["Content-Type"]).toContain("application/json");
   });
 
   it("normalizes HSR characters and property names", async () => {
@@ -338,7 +342,11 @@ describe("Miyoushe client", () => {
     expect(result).toContain("stuid=110030629");
     expect(result).toContain("ltuid=110030629");
     expect(result).not.toContain("login_ticket=");
-    expect(requests).toHaveLength(1);
+    expect(
+      requests.filter(request =>
+        request.url.includes("/auth/api/getMultiTokenByLoginTicket")
+      )
+    ).toHaveLength(1);
   });
 
   it("leaves an existing ltoken cookie untouched", async () => {

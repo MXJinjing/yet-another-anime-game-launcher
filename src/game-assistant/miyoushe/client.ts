@@ -1667,6 +1667,7 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       map["account_id_v2"] ||
       map["account_id"];
     let result = cookie;
+    let exchanged = false;
 
     if (loginTicket && loginUid) {
       const query = {
@@ -1699,6 +1700,14 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
         stuid: loginUid,
         account_id: loginUid,
       });
+      exchanged = true;
+      // The ticket is single use: keeping it in the cookie only confuses the
+      // next exchange.
+      result = result
+        .split(";")
+        .map(part => part.trim())
+        .filter(part => part && !part.startsWith("login_ticket="))
+        .join("; ");
     }
 
     const current = parseCookie(result);
@@ -1717,10 +1726,12 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       );
     }
 
-    result = mergeCookie(result, {
-      account_id: loginUid,
-      stuid: current["stoken"] ? loginUid : undefined,
-    });
+    if (exchanged) {
+      result = mergeCookie(result, {
+        account_id: loginUid,
+        stuid: current["stoken"] ? loginUid : undefined,
+      });
+    }
 
     const afterLogin = parseCookie(result);
     const stoken = afterLogin["stoken"];
