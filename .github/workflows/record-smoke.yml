@@ -1,0 +1,93 @@
+name: Record Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-13"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    runs-on: ${{ inputs.runner || 'macos-13' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Build frontend
+        run: |
+          YAAGL_CHANNEL_CLIENT=mhycn pnpm exec vite build
+          cp neutralino.js dist/neutralino.js
+
+      - name: Build neutralino bundle
+        run: pnpm exec neu build
+
+      - name: Stage record helper
+        run: bash scripts/stage-record-helper.sh "$PWD" arm64
+
+      - name: Helper smoke over URLSession
+        run: |
+          cat > /tmp/spec.json <<'JSON'
+          {"method":"GET","url":"https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/index?role_id=1&server=cn_gf01","headers":{"User-Agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1"},"body":null}
+          JSON
+          set +e
+          out="$(sidecar/arm64/yaaglm-record --http /tmp/spec.json 2>/tmp/err.txt)"
+          code=$?
+          set -e
+          echo "helper exit=$code"
+          echo "stderr: $(head -c 300 /tmp/err.txt)"
+          echo "stdout: $(printf '%s' "$out" | head -c 300)"
+          {
+            echo "### helper"
+            echo "- exit: $code"
+            echo "- stdout: \`$(printf '%s' "$out" | head -c 200)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$code" -eq 0
+
+  fingerprint-probe:
+    runs-on: ${{ inputs.runner || 'macos-13' }}
+    timeout-minutes: 10
+    steps:
+      - name: Mint a fresh device fingerprint
+        run: |
+          set -euo pipefail
+          device_id="$(openssl rand -hex 8)"
+          bbs_id="$(uuidgen | tr 'A-Z' 'a-z')"
+          seed_id="$(uuidgen | tr 'A-Z' 'a-z')"
+          seed="$(openssl rand -hex 7)"
+          body=$(printf '{"device_id":"%s","bbs_device_id":"%s","seed_id":"%s","seed_time":"%s","platform":"2","device_fp":"%s","app_name":"bbs_cn","ext_fields":"{}"}' \
+            "$device_id" "$bbs_id" "$seed_id" "$(($(date +%s) * 1000))" "$seed")
+          resp="$(curl -sS --max-time 20 \
+            -H 'Accept: application/json' \
+            -H 'Content-Type: application/json; charset=utf-8' \
+            -H 'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1' \
+            --data "$body" \
+            https://public-data-api.mihoyo.com/device-fp/api/getFp)"
+          echo "response: $(printf '%s' "$resp" | head -c 400)"
+          rc="$(printf '%s' "$resp" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("retcode"))' 2>/dev/null || echo parse-error)"
+          fp="$(printf '%s' "$resp" | python3 -c 'import json,sys;d=json.load(sys.stdin).get("data") or {};print(d.get("device_fp",""))' 2>/dev/null || echo)"
+          {
+            echo "### device fingerprint"
+            echo "- retcode: \`$rc\`"
+            echo "- device_fp: \`${fp:-none}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
