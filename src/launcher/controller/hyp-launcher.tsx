@@ -709,9 +709,8 @@ export async function createHypLauncher({
     });
     const initialAssistantOpen =
       showLibrary && anyInstalled && lastView === "assistant";
-    const [assistantOpen, setAssistantOpen] = createSignal(
-      initialAssistantOpen
-    );
+    const [assistantOpen, setAssistantOpen] =
+      createSignal(initialAssistantOpen);
     const initialLibraryOpen =
       showLibrary &&
       !initialAssistantOpen &&
@@ -2645,312 +2644,319 @@ export async function createHypLauncher({
 
         <Show when={!assistantOpen()}>
           <section class="hyp-action-area">
-          <div class="hyp-action-group">
-            <Show when={globalProgressPanel()}>
-              <ProgressPanel panel={globalProgressPanel} locale={locale} />
-            </Show>
-            <Show when={activeProgressPanel()}>
-              {panel => (
-                <GameProgressSummary
-                  panel={panel()}
-                  locale={locale}
-                  onViewDetails={
-                    selectedGameDownloadTaskId()
-                      ? () => openDownloadManager(selectedGameDownloadTaskId())
-                      : undefined
-                  }
-                />
-              )}
-            </Show>
-            <Show
-              when={
-                predownloadVisibility() !== "hidden" &&
-                !selectedGameTaskState().busy() &&
-                wineInstalled()
-              }
-            >
+            <div class="hyp-action-group">
+              <Show when={globalProgressPanel()}>
+                <ProgressPanel panel={globalProgressPanel} locale={locale} />
+              </Show>
+              <Show when={activeProgressPanel()}>
+                {panel => (
+                  <GameProgressSummary
+                    panel={panel()}
+                    locale={locale}
+                    onViewDetails={
+                      selectedGameDownloadTaskId()
+                        ? () =>
+                            openDownloadManager(selectedGameDownloadTaskId())
+                        : undefined
+                    }
+                  />
+                )}
+              </Show>
               <Show
-                when={predownloadVisibility() === "completed"}
-                fallback={
-                  <button class="hyp-secondary-button" onClick={onPredownload}>
-                    <img src={cloudDownloadIcon} alt="" aria-hidden="true" />
-                    {locale.format("PREDOWNLOAD_BUTTON", [
-                      selectedGame().client.predownloadVersion(),
-                    ])}
-                  </button>
+                when={
+                  predownloadVisibility() !== "hidden" &&
+                  !selectedGameTaskState().busy() &&
+                  wineInstalled()
                 }
               >
-                <Popover
-                  placement="top-start"
-                  onOpen={() => {
-                    void refreshPredownloadSize(selectedGame());
-                  }}
+                <Show
+                  when={predownloadVisibility() === "completed"}
+                  fallback={
+                    <button
+                      class="hyp-secondary-button"
+                      onClick={onPredownload}
+                    >
+                      <img src={cloudDownloadIcon} alt="" aria-hidden="true" />
+                      {locale.format("PREDOWNLOAD_BUTTON", [
+                        selectedGame().client.predownloadVersion(),
+                      ])}
+                    </button>
+                  }
                 >
+                  <Popover
+                    placement="top-start"
+                    onOpen={() => {
+                      void refreshPredownloadSize(selectedGame());
+                    }}
+                  >
+                    {({ onClose }) => (
+                      <>
+                        <PopoverTrigger class="hyp-secondary-button done">
+                          <img src={cloudCheckIcon} alt="" aria-hidden="true" />
+                          {locale.get("PREDOWNLOAD_DONE")}
+                        </PopoverTrigger>
+                        <PopoverContent class="hyp-menu-popover-content">
+                          <PopoverBody class="hyp-menu-popover-body">
+                            <div class="hyp-menu-popover">
+                              <div class="hyp-menu-version">
+                                <span>
+                                  {locale.get("SETTING_PREDOWNLOAD")}{" "}
+                                  {selectedGame().client.predownloadVersion()}
+                                </span>
+                                <strong>
+                                  <Show
+                                    when={
+                                      predownloadSizeByGame()[
+                                        selectedGame().id
+                                      ] != undefined
+                                    }
+                                    fallback="..."
+                                  >
+                                    {locale.format("SETTING_PREDOWNLOAD_SIZE", [
+                                      humanFileSize(
+                                        predownloadSizeByGame()[
+                                          selectedGame().id
+                                        ] ?? 0,
+                                        false,
+                                        2
+                                      ),
+                                    ])}
+                                  </Show>
+                                </strong>
+                              </div>
+                              <button
+                                class="hyp-menu-item hyp-menu-item-danger"
+                                onClick={() => {
+                                  void deletePredownload(selectedGame());
+                                  onClose();
+                                }}
+                              >
+                                {locale.get("SETTING_DELETE_PREDOWNLOAD")}
+                              </button>
+                            </div>
+                          </PopoverBody>
+                        </PopoverContent>
+                      </>
+                    )}
+                  </Popover>
+                </Show>
+              </Show>
+              <div
+                classList={{
+                  "hyp-primary-row": true,
+                  "hyp-primary-row--with-launch-tools": Boolean(pullGame()),
+                }}
+              >
+                <Show when={pullGame()}>
+                  <PullAnalysisButton
+                    disabled={libraryMounted() || downloadManagerOpen()}
+                    label={
+                      pullGame() === "hk4e"
+                        ? pullText("抽卡分析", "Pull analysis")
+                        : pullText("抽卡记录", "Pull history")
+                    }
+                    status={pullStatus()}
+                    onClick={() => {
+                      if (pullGame() === "hk4e") void maintainHk4ePortraits();
+                      setPullsOpen(true);
+                    }}
+                  />
+                </Show>
+                <button
+                  classList={{
+                    "hyp-primary-button": true,
+                    "hyp-primary-button-label-long":
+                      primaryButtonLabel().length > 12,
+                    "hyp-primary-button-label-extra-long":
+                      primaryButtonLabel().length > 22,
+                    "hyp-primary-button-downloading":
+                      !selectedGameRunning() &&
+                      (selectedDownloadControl().active ||
+                        activeTaskState().progress() > 0),
+                  }}
+                  data-label-length={
+                    primaryButtonLabel().length > 22
+                      ? "extra-long"
+                      : primaryButtonLabel().length > 12
+                      ? "long"
+                      : "normal"
+                  }
+                  title={primaryButtonLabel()}
+                  disabled={actionDisabled()}
+                  onClick={() =>
+                    onPrimaryAction().catch(error =>
+                      reportActionFailure(
+                        locale,
+                        "NOTIFICATION_TASK_FAILED_TITLE",
+                        error
+                      )
+                    )
+                  }
+                  style={
+                    {
+                      "--hyp-accent": themeHex(),
+                      "--hyp-accent-text": themeText(),
+                    } as JSX.CSSProperties
+                  }
+                >
+                  <Show
+                    when={
+                      !selectedGameRunning() &&
+                      (selectedDownloadControl().active ||
+                        activeTaskState().progress() > 0)
+                    }
+                  >
+                    <span class="hyp-ring">
+                      <span
+                        class="hyp-ring-progress"
+                        style={{
+                          "--hyp-ring-progress": `${activeTaskState().progress()}%`,
+                        }}
+                        aria-hidden="true"
+                      />
+                      <Show
+                        when={selectedDownloadControl().pauseRequested}
+                        fallback={
+                          <span class="hyp-ring-text">
+                            {Math.round(activeTaskState().progress())}
+                          </span>
+                        }
+                      >
+                        <span class="hyp-ring-icon">
+                          <span
+                            class="hyp-ring-icon-pause"
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </Show>
+                    </span>
+                  </Show>
+                  <span class="hyp-action-copy">
+                    <span>{primaryButtonLabel()}</span>
+                  </span>
+                </button>
+                <Popover placement="top-end">
                   {({ onClose }) => (
                     <>
-                      <PopoverTrigger class="hyp-secondary-button done">
-                        <img src={cloudCheckIcon} alt="" aria-hidden="true" />
-                        {locale.get("PREDOWNLOAD_DONE")}
+                      <PopoverTrigger
+                        class="hyp-menu-button"
+                        aria-label={locale.get("SETTING_QUICK_ACTIONS")}
+                        title={locale.get("SETTING_QUICK_ACTIONS")}
+                      >
+                        <span class="hyp-menu-icon" aria-hidden="true" />
                       </PopoverTrigger>
                       <PopoverContent class="hyp-menu-popover-content">
                         <PopoverBody class="hyp-menu-popover-body">
                           <div class="hyp-menu-popover">
                             <div class="hyp-menu-version">
-                              <span>
-                                {locale.get("SETTING_PREDOWNLOAD")}{" "}
-                                {selectedGame().client.predownloadVersion()}
-                              </span>
+                              <span>{locale.get("GAME_VERSION")}</span>
                               <strong>
-                                <Show
-                                  when={
-                                    predownloadSizeByGame()[
-                                      selectedGame().id
-                                    ] != undefined
-                                  }
-                                  fallback="..."
-                                >
-                                  {locale.format("SETTING_PREDOWNLOAD_SIZE", [
-                                    humanFileSize(
-                                      predownloadSizeByGame()[
-                                        selectedGame().id
-                                      ] ?? 0,
-                                      false,
-                                      2
-                                    ),
-                                  ])}
-                                </Show>
+                                {displayGameVersion(selectedGame())}
                               </strong>
                             </div>
                             <button
-                              class="hyp-menu-item hyp-menu-item-danger"
+                              class="hyp-menu-item"
+                              disabled={
+                                selectedGame().client.installState() !==
+                                  "INSTALLED" || actionDisabled()
+                              }
                               onClick={() => {
-                                void deletePredownload(selectedGame());
+                                startCheckIntegrity(selectedGame());
                                 onClose();
                               }}
                             >
-                              {locale.get("SETTING_DELETE_PREDOWNLOAD")}
+                              {locale.get("SETTING_CHECK_INTEGRITY")}
                             </button>
+                            <button
+                              class="hyp-menu-item"
+                              disabled={!selectedGame().client.installDir()}
+                              onClick={() => {
+                                void exec2(
+                                  ["open", selectedGame().client.installDir()],
+                                  {},
+                                  false,
+                                  "/dev/null"
+                                );
+                                onClose();
+                              }}
+                            >
+                              {locale.get("SETTING_OPEN_GAME_INSTALL_DIR")}
+                            </button>
+                            <button
+                              class="hyp-menu-item"
+                              disabled={
+                                !selectedGame().client.installDir() ||
+                                actionDisabled()
+                              }
+                              onClick={() => {
+                                openGameUninstallDialog();
+                                onClose();
+                              }}
+                            >
+                              {locale.get("SETTING_UNINSTALL_GAME")}
+                            </button>
+                            <div class="hyp-menu-divider" />
+                            <button
+                              class="hyp-menu-item"
+                              onClick={() => {
+                                openNativeSettings(selectedGame());
+                                onClose();
+                              }}
+                            >
+                              {locale.currentLanguage.startsWith("zh")
+                                ? "游戏设置"
+                                : "Game Settings"}
+                            </button>
+                            <button
+                              class="hyp-menu-item"
+                              onClick={() => {
+                                openLogs();
+                                onClose();
+                              }}
+                            >
+                              {locale.get("LOG_VIEWER_OPEN_ACTION")}
+                            </button>
+                            <Show when={selectedGameRunning()}>
+                              <button
+                                class="hyp-menu-item hyp-menu-item-danger"
+                                onClick={() => {
+                                  void forceQuitSelectedGame();
+                                  onClose();
+                                }}
+                              >
+                                {locale.get("FORCE_QUIT_GAME")}
+                              </button>
+                            </Show>
+                            <Show
+                              when={
+                                selectedGame().client.installState() ===
+                                  "INSTALLED" &&
+                                wineInstalled() &&
+                                selectedGame().client.runtimeReady() &&
+                                selectedGame().client.updateRequired() &&
+                                !selectedGameRunning()
+                              }
+                            >
+                              <button
+                                class="hyp-menu-item"
+                                disabled={actionDisabled()}
+                                onClick={() => {
+                                  void startGameLaunch(selectedGame());
+                                  onClose();
+                                }}
+                              >
+                                {locale.get("LAUNCH_WITHOUT_UPDATE")}
+                              </button>
+                            </Show>
                           </div>
                         </PopoverBody>
                       </PopoverContent>
                     </>
                   )}
                 </Popover>
-              </Show>
-            </Show>
-            <div
-              classList={{
-                "hyp-primary-row": true,
-                "hyp-primary-row--with-launch-tools": Boolean(pullGame()),
-              }}
-            >
-              <Show when={pullGame()}>
-                <PullAnalysisButton
-                  disabled={libraryMounted() || downloadManagerOpen()}
-                  label={
-                    pullGame() === "hk4e"
-                      ? pullText("抽卡分析", "Pull analysis")
-                      : pullText("抽卡记录", "Pull history")
-                  }
-                  status={pullStatus()}
-                  onClick={() => {
-                    if (pullGame() === "hk4e") void maintainHk4ePortraits();
-                    setPullsOpen(true);
-                  }}
-                />
-              </Show>
-              <button
-                classList={{
-                  "hyp-primary-button": true,
-                  "hyp-primary-button-label-long":
-                    primaryButtonLabel().length > 12,
-                  "hyp-primary-button-label-extra-long":
-                    primaryButtonLabel().length > 22,
-                  "hyp-primary-button-downloading":
-                    !selectedGameRunning() &&
-                    (selectedDownloadControl().active ||
-                      activeTaskState().progress() > 0),
-                }}
-                data-label-length={
-                  primaryButtonLabel().length > 22
-                    ? "extra-long"
-                    : primaryButtonLabel().length > 12
-                    ? "long"
-                    : "normal"
-                }
-                title={primaryButtonLabel()}
-                disabled={actionDisabled()}
-                onClick={() =>
-                  onPrimaryAction().catch(error =>
-                    reportActionFailure(
-                      locale,
-                      "NOTIFICATION_TASK_FAILED_TITLE",
-                      error
-                    )
-                  )
-                }
-                style={
-                  {
-                    "--hyp-accent": themeHex(),
-                    "--hyp-accent-text": themeText(),
-                  } as JSX.CSSProperties
-                }
-              >
-                <Show
-                  when={
-                    !selectedGameRunning() &&
-                    (selectedDownloadControl().active ||
-                      activeTaskState().progress() > 0)
-                  }
-                >
-                  <span class="hyp-ring">
-                    <span
-                      class="hyp-ring-progress"
-                      style={{
-                        "--hyp-ring-progress": `${activeTaskState().progress()}%`,
-                      }}
-                      aria-hidden="true"
-                    />
-                    <Show
-                      when={selectedDownloadControl().pauseRequested}
-                      fallback={
-                        <span class="hyp-ring-text">
-                          {Math.round(activeTaskState().progress())}
-                        </span>
-                      }
-                    >
-                      <span class="hyp-ring-icon">
-                        <span class="hyp-ring-icon-pause" aria-hidden="true" />
-                      </span>
-                    </Show>
-                  </span>
-                </Show>
-                <span class="hyp-action-copy">
-                  <span>{primaryButtonLabel()}</span>
-                </span>
-              </button>
-              <Popover placement="top-end">
-                {({ onClose }) => (
-                  <>
-                    <PopoverTrigger
-                      class="hyp-menu-button"
-                      aria-label={locale.get("SETTING_QUICK_ACTIONS")}
-                      title={locale.get("SETTING_QUICK_ACTIONS")}
-                    >
-                      <span class="hyp-menu-icon" aria-hidden="true" />
-                    </PopoverTrigger>
-                    <PopoverContent class="hyp-menu-popover-content">
-                      <PopoverBody class="hyp-menu-popover-body">
-                        <div class="hyp-menu-popover">
-                          <div class="hyp-menu-version">
-                            <span>{locale.get("GAME_VERSION")}</span>
-                            <strong>
-                              {displayGameVersion(selectedGame())}
-                            </strong>
-                          </div>
-                          <button
-                            class="hyp-menu-item"
-                            disabled={
-                              selectedGame().client.installState() !==
-                                "INSTALLED" || actionDisabled()
-                            }
-                            onClick={() => {
-                              startCheckIntegrity(selectedGame());
-                              onClose();
-                            }}
-                          >
-                            {locale.get("SETTING_CHECK_INTEGRITY")}
-                          </button>
-                          <button
-                            class="hyp-menu-item"
-                            disabled={!selectedGame().client.installDir()}
-                            onClick={() => {
-                              void exec2(
-                                ["open", selectedGame().client.installDir()],
-                                {},
-                                false,
-                                "/dev/null"
-                              );
-                              onClose();
-                            }}
-                          >
-                            {locale.get("SETTING_OPEN_GAME_INSTALL_DIR")}
-                          </button>
-                          <button
-                            class="hyp-menu-item"
-                            disabled={
-                              !selectedGame().client.installDir() ||
-                              actionDisabled()
-                            }
-                            onClick={() => {
-                              openGameUninstallDialog();
-                              onClose();
-                            }}
-                          >
-                            {locale.get("SETTING_UNINSTALL_GAME")}
-                          </button>
-                          <div class="hyp-menu-divider" />
-                          <button
-                            class="hyp-menu-item"
-                            onClick={() => {
-                              openNativeSettings(selectedGame());
-                              onClose();
-                            }}
-                          >
-                            {locale.currentLanguage.startsWith("zh")
-                              ? "游戏设置"
-                              : "Game Settings"}
-                          </button>
-                          <button
-                            class="hyp-menu-item"
-                            onClick={() => {
-                              openLogs();
-                              onClose();
-                            }}
-                          >
-                            {locale.get("LOG_VIEWER_OPEN_ACTION")}
-                          </button>
-                          <Show when={selectedGameRunning()}>
-                            <button
-                              class="hyp-menu-item hyp-menu-item-danger"
-                              onClick={() => {
-                                void forceQuitSelectedGame();
-                                onClose();
-                              }}
-                            >
-                              {locale.get("FORCE_QUIT_GAME")}
-                            </button>
-                          </Show>
-                          <Show
-                            when={
-                              selectedGame().client.installState() ===
-                                "INSTALLED" &&
-                              wineInstalled() &&
-                              selectedGame().client.runtimeReady() &&
-                              selectedGame().client.updateRequired() &&
-                              !selectedGameRunning()
-                            }
-                          >
-                            <button
-                              class="hyp-menu-item"
-                              disabled={actionDisabled()}
-                              onClick={() => {
-                                void startGameLaunch(selectedGame());
-                                onClose();
-                              }}
-                            >
-                              {locale.get("LAUNCH_WITHOUT_UPDATE")}
-                            </button>
-                          </Show>
-                        </div>
-                      </PopoverBody>
-                    </PopoverContent>
-                  </>
-                )}
-              </Popover>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
         </Show>
 
         <Show when={nativeSettingsGame()}>

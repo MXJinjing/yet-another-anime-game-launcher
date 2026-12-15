@@ -141,7 +141,7 @@ function deviceFpExtensions(): string {
     simState: 5,
     ramRemain: "239814",
     appUpdateTimeDiff: 1702604034482,
-    deviceInfo: `XiaoMi\/${productName}\/OP5913L1:13\/SKQ1.221119.001\/release:user\/release-keys`,
+    deviceInfo: `XiaoMi/${productName}/OP5913L1:13/SKQ1.221119.001/release:user/release-keys`,
     vaid: "",
     buildType: "user",
     sdkVersion: "34",

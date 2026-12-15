@@ -234,15 +234,16 @@ async function spawnCaptcha(command: string): Promise<NativeCaptchaResult> {
       void offSpawnedProcess(handler);
       resolve(value);
     };
-    const handler: Neutralino.events.Handler<Neutralino.os.SpawnProcessResult> =
-      event => {
-        const detail = event?.detail;
-        if (!detail || detail.id !== id) return;
-        if (detail.action === "stdOut" && detail.data) buffer += detail.data;
-        if (detail.action === "exit") {
-          finish(parseCaptchaPayload(buffer) ?? { error: "no-output" });
-        }
-      };
+    const handler: Neutralino.events.Handler<
+      Neutralino.os.SpawnProcessResult
+    > = event => {
+      const detail = event?.detail;
+      if (!detail || detail.id !== id) return;
+      if (detail.action === "stdOut" && detail.data) buffer += detail.data;
+      if (detail.action === "exit") {
+        finish(parseCaptchaPayload(buffer) ?? { error: "no-output" });
+      }
+    };
     const timer = window.setTimeout(
       () => finish({ error: "timeout" }),
       260_000
@@ -260,7 +261,9 @@ export async function nativeCaptcha(
   const { resolveSidecarPath } = await import("../platform/neutralino/sidecar");
   const binary = await resolveSidecarPath("yaaglm-record");
   try {
-    return await spawnCaptcha(build(["exec", binary, "--captcha", gt, challenge]));
+    return await spawnCaptcha(
+      build(["exec", binary, "--captcha", gt, challenge])
+    );
   } catch {
     const result = await Neutralino.os.execCommand(
       build([binary, "--captcha", gt, challenge]),
