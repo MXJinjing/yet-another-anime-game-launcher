@@ -45,7 +45,7 @@ const CN_APP_CHANNEL = "miyousheluodi";
 const RECORD_APP_VERSION = "2.95.1";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v30-20261215";
+const GA_BUILD = "v31-20261215";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -815,9 +815,19 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
     return `${RECORD_URL}${path}`;
   }
 
+  /**
+   * `x-rpc-challenge_game` is the game id the challenge is issued for: 2 is
+   * Genshin, 3 is Star Rail. A Star Rail proof handed over under id 2 is
+   * accepted by `verifyVerification` and then unlocks nothing, which is why
+   * the HSR reads kept answering 10035.
+   */
+  function challengeGameOf(path: string): string {
+    return path.startsWith("/hkrpg") ? "3" : "2";
+  }
+
   function challengeHeadersFor(path: string): Record<string, string> {
     return {
-      "x-rpc-challenge_game": "2",
+      "x-rpc-challenge_game": challengeGameOf(path),
       "x-rpc-challenge_path": challengePathOf(path),
     };
   }
@@ -884,6 +894,8 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       );
     }
     challengeTokens.set(challengePathOf(path), token);
+    if (path.startsWith("/hkrpg")) challengeTokens.set("starrail", token);
+    else if (path.startsWith("/genshin")) challengeTokens.set("genshin", token);
     return token;
   }
 
@@ -929,7 +941,9 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       const fp = await ensureDeviceFp();
       if (fp) headers["x-rpc-device_fp"] = fp;
     }
-    const token = challengeTokens.get(challengePathOf(path));
+    const token =
+      challengeTokens.get(challengePathOf(path)) ??
+      challengeTokens.get(path.startsWith("/hkrpg") ? "starrail" : "genshin");
     if (token) headers["x-rpc-challenge"] = token;
     return headers;
   }
@@ -1196,8 +1210,12 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
 
     return (detail?.list ?? [])
       .map(raw => {
-        if (!raw.id) return undefined;
+        // `character/detail` carries the id inside `base`; only the list call
+        // puts it at the top level. Reading just `raw.id` dropped every row
+        // and the panel said "0 名角色" even though the request succeeded.
         const base = raw.base ?? {};
+        const characterId = raw.id ?? base.id;
+        if (!characterId) return undefined;
         const weapon = raw.weapon;
         const artifacts = (raw.relics ?? []).map(artifact => ({
           id: artifact.id ?? 0,
@@ -1235,7 +1253,7 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
           .slice(0, 8);
 
         return attachGenshinScore({
-          id: raw.id,
+          id: characterId,
           name: base.name ?? raw.name ?? "未知角色",
           icon: base.icon ?? raw.icon ?? "",
           rarity: base.rarity ?? raw.rarity ?? 0,
