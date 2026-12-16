@@ -84,3 +84,23 @@ export async function nativeCaptcha(
     return null;
   }
 }
+
+/** Removes Cookie-bearing request files written by builds before v40. */
+export async function purgeLegacyRequestFiles(): Promise<void> {
+  try {
+    const cache = await Neutralino.os.getPath("cache");
+    for (const name of [
+      "yaaglm-helper-request.json",
+      "yaaglm-request.json",
+      "yaaglm-record-request.js",
+    ]) {
+      try {
+        await Neutralino.filesystem.removeFile(`${cache}/${name}`);
+      } catch {
+        /* already gone */
+      }
+    }
+  } catch {
+    /* cache path unavailable */
+  }
+}

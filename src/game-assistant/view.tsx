@@ -20,7 +20,11 @@ import { randomUuid } from "./miyoushe/primitives";
 import { normalizeCookie, validateCookie } from "./miyoushe/cookie";
 import { openSafariLogin, readSafariCookie } from "./browser-login";
 import { openNativeCookieLogin } from "./native-login";
-import { nativeCaptcha, nativeCaptchaAvailable } from "./native-record";
+import {
+  nativeCaptcha,
+  nativeCaptchaAvailable,
+  purgeLegacyRequestFiles,
+} from "./native-record";
 import {
   clearStoredCookie,
   loadAssistantSettings,
@@ -1038,6 +1042,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
   onMount(() => {
     void (async () => {
       try {
+        await purgeLegacyRequestFiles();
         let loadedSettings = await loadAssistantSettings();
         if (!loadedSettings.deviceId) {
           loadedSettings = { ...loadedSettings, deviceId: randomUuid() };

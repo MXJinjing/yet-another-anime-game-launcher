@@ -95,40 +95,37 @@ export async function runRecordHelper(
       consume(detail);
     };
 
-    void onSpawnedProcess(handler);
-
-    timer = window.setTimeout(() => {
-      if (procId !== undefined) {
-        void updateSpawnedProcess(procId, "exit").catch(() => undefined);
+    void (async () => {
+      try {
+        await onSpawnedProcess(handler);
+      } catch {
+        /* fall through; the helper may still be watched by another listener */
       }
-      finish({ exitCode: 124, stdOut, stdErr: "helper timeout" });
-    }, timeoutMs);
 
-    void spawnProcess(build([binary, ...args]))
-      .then(async proc => {
+      timer = window.setTimeout(() => {
+        if (procId !== undefined) {
+          void updateSpawnedProcess(procId, "exit").catch(() => undefined);
+        }
+        finish({ exitCode: 124, stdOut, stdErr: "helper timeout" });
+      }, timeoutMs);
+
+      try {
+        const proc = await spawnProcess(build([binary, ...args]));
         procId = proc.id;
         for (const detail of buffered) {
           if (detail.id === procId) consume(detail);
         }
-        try {
-          if (input !== undefined) {
-            await updateSpawnedProcess(procId, "stdIn", input);
-          }
-          await updateSpawnedProcess(procId, "stdInEnd");
-        } catch (error) {
-          finish({
-            exitCode: -1,
-            stdOut,
-            stdErr: error instanceof Error ? error.message : String(error),
-          });
+        if (input !== undefined) {
+          await updateSpawnedProcess(procId, "stdIn", input);
         }
-      })
-      .catch(error => {
+        await updateSpawnedProcess(procId, "stdInEnd");
+      } catch (error) {
         finish({
           exitCode: -1,
           stdOut,
           stdErr: error instanceof Error ? error.message : String(error),
         });
-      });
+      }
+    })();
   });
 }
