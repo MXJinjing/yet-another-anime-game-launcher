@@ -39,7 +39,10 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
                 forMainFrameOnly: false
             )
         )
-        configuration.websiteDataStore = .default()
+        // Non-persistent: the passport login session lives only in memory for
+        // the lifetime of this helper and is gone once it exits. Nothing is
+        // written to the WebKit website data store on disk.
+        configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.uiDelegate = self
@@ -112,21 +115,15 @@ final class LoginController: NSObject, NSApplicationDelegate, WKUIDelegate,
     }
 
     private func prepareAndLoad() {
-        let store = webView.configuration.websiteDataStore
+        // Wipe any website data older builds left behind, then use the
+        // in-memory store above for this login session.
         HTTPCookieStorage.shared.removeCookies(since: .distantPast)
-        store.removeData(
+        WKWebsiteDataStore.default().removeData(
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-            modifiedSince: .distantPast
-        ) { [weak self] in
-            DispatchQueue.main.async {
-                self?.loadLoginPage()
-            }
-        }
-        // WebKit can occasionally skip the removal callback when its network
-        // process is starting. The guard in loadLoginPage makes this safe.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            self?.loadLoginPage()
-        }
+            modifiedSince: .distantPast,
+            completionHandler: {}
+        )
+        loadLoginPage()
     }
 
     private func loadLoginPage() {

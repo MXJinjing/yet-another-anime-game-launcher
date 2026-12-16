@@ -18,6 +18,7 @@ import { createAutoUpdateConfig } from "./controls/general/auto-update";
 import createLocaleConfig from "./controls/general/ui-locale";
 import createThemeColorConfig from "./controls/general/theme-color";
 import { createDisableVideoBackgroundConfig } from "./controls/general/disable-video-background";
+import { createGameAssistantConfig } from "./controls/general/game-assistant";
 import { createDownloadServerConfig } from "./controls/download/download-server";
 import { createGithubAcceleratedPrefixConfig } from "./controls/download/github-accelerated-prefix";
 import {
@@ -114,6 +115,7 @@ export type GlobalSettingsHandle = {
   UI: SettingsUI;
   config: Config;
   disableVideoBackground: () => boolean;
+  gameAssistantEnabled: () => boolean;
 };
 
 export type GameSettingsHandle = {
@@ -184,6 +186,12 @@ async function loadGlobalSettings(
       config,
       store: configStore,
     });
+  const [gameAssistantEnabled, isGameAssistantEnabled] =
+    await createGameAssistantConfig({
+      locale: options.locale,
+      config,
+      store: configStore,
+    });
 
   return {
     config,
@@ -200,6 +208,8 @@ async function loadGlobalSettings(
     themeColor,
     disableVideoBackground,
     isVideoBackgroundDisabled,
+    gameAssistantEnabled,
+    isGameAssistantEnabled,
   };
 }
 
@@ -321,6 +331,7 @@ export async function createGlobalSettings(
     UI: controller.UI,
     config: controller.config,
     disableVideoBackground: controller.disableVideoBackground,
+    gameAssistantEnabled: controller.gameAssistantEnabled,
   };
 }
 

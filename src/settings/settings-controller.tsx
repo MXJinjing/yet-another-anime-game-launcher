@@ -25,6 +25,10 @@ export abstract class SettingsController<T extends BaseLoadedSettings> {
     return this.settings.isVideoBackgroundDisabled ?? (() => false);
   }
 
+  get gameAssistantEnabled() {
+    return this.settings.isGameAssistantEnabled ?? (() => false);
+  }
+
   /** Optional guard invoked before leaving a tab or closing the modal. */
   protected leaveGuard?: () => Promise<boolean>;
 

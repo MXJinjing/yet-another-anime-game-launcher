@@ -74,6 +74,7 @@ export class GlobalSettings extends SettingsController<GlobalLoadedSettings> {
         <GeneralTab
           locale={this.locale}
           DisableVideoBackgroundConfig={settings.disableVideoBackground}
+          GameAssistantConfig={settings.gameAssistantEnabled}
           AutoUpdateConfig={settings.autoUpdate}
           LocaleConfig={settings.locale}
           ThemeColorConfig={settings.themeColor}

@@ -493,10 +493,10 @@ export function GameAssistantView(props: GameAssistantViewProps) {
       setPhase("ready");
       if (!silent) {
         notify(
-          "ok",
+          secure ? "ok" : "error",
           secure
             ? "已连接米游社，Cookie 已保存到系统钥匙串"
-            : "已连接米游社，Cookie 已保存在本机应用数据目录"
+            : "已连接米游社，但 Cookie 写入系统钥匙串失败，本次登录状态不会保存"
         );
       }
     } catch (error) {
@@ -1207,8 +1207,8 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             <div class="ga-security-note">
               <span class="ga-security-icon">⌁</span>
               <p>
-                Cookie 只保存在本机。macOS 优先写入系统钥匙串，不写入
-                yaaglm.log，也不会随设置或备份导出。
+                Cookie 只保存在系统钥匙串，不写入 yaaglm.log
+                或磁盘文件，也不会随设置或备份导出。
               </p>
             </div>
           </div>

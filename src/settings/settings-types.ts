@@ -36,6 +36,7 @@ export type BaseLoadedSettings = {
   config: Partial<Config>;
   configStore: ConfigStore;
   isVideoBackgroundDisabled?: Accessor<boolean>;
+  isGameAssistantEnabled?: Accessor<boolean>;
 };
 
 export type GlobalLoadedSettings = BaseLoadedSettings & {
@@ -48,6 +49,8 @@ export type GlobalLoadedSettings = BaseLoadedSettings & {
   themeColor: SettingsComponent;
   disableVideoBackground: SettingsComponent;
   isVideoBackgroundDisabled: Accessor<boolean>;
+  gameAssistantEnabled: SettingsComponent;
+  isGameAssistantEnabled: Accessor<boolean>;
   globalWineDistro?: SettingsComponent;
   wineDistro?: SettingsComponent;
   wineDistroController?: {

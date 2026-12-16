@@ -19,6 +19,11 @@ export const configEntries = {
     false,
     booleanCodec
   ),
+  gameAssistantEnabled: withDefault(
+    "config_game_assistant_enabled",
+    false,
+    booleanCodec
+  ),
   exitOnWindowClose: withDefault(
     "config_exit_on_window_close",
     false,

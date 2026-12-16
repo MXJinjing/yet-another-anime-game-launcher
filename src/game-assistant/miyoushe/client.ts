@@ -46,7 +46,7 @@ const RECORD_APP_VERSION = "2.95.1";
 const RECORD_TOOL_VERSION = "v5.0.1-ys";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v39-20261215";
+const GA_BUILD = "v40-20261216";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =
@@ -571,72 +571,6 @@ function hasText(value: string | undefined): value is string {
   return Boolean(value && value.length > 0);
 }
 
-/** The default transport uses curl so the WebView never hits MiHoYo's CORS. */
-export const curlHttp: HttpClient = async request => {
-  const segments: string[] = [
-    "curl",
-    "-sS",
-    "--compressed",
-    "--max-time",
-    "20",
-    "--connect-timeout",
-    "8",
-    "-X",
-    request.method,
-  ];
-  for (const [key, value] of Object.entries(request.headers)) {
-    segments.push("-H", `${key}: ${value}`);
-  }
-  if (request.body !== undefined) {
-    segments.push("--data-raw", request.body);
-  }
-  segments.push(request.url);
-
-  // Never route this through `@runtime/command-runner`: it logs the full
-  // command, which would put the user's Cookie in yaaglm.log.
-  const result = await Neutralino.os.execCommand(build(segments), {});
-  if (result.exitCode !== 0) {
-    throw new MiyousheError(-1, "连接米游社失败，请检查网络后重试", "network");
-  }
-  return result.stdOut;
-};
-
-export type RawHttpResponse = { body: string; headers: string };
-
-/** Same curl transport, but keeps the response head so Set-Cookie survives. */
-export const curlHttpRaw = async (
-  request: HttpRequest
-): Promise<RawHttpResponse> => {
-  const segments: string[] = [
-    "curl",
-    "-sS",
-    "--compressed",
-    "--max-time",
-    "20",
-    "--connect-timeout",
-    "8",
-    "-D",
-    "-",
-    "-X",
-    request.method,
-  ];
-  for (const [key, value] of Object.entries(request.headers)) {
-    segments.push("-H", `${key}: ${value}`);
-  }
-  if (request.body !== undefined) {
-    segments.push("--data-raw", request.body);
-  }
-  segments.push(request.url);
-  const result = await Neutralino.os.execCommand(build(segments), {});
-  if (result.exitCode !== 0) {
-    throw new MiyousheError(-1, "连接米游社失败，请检查网络后重试", "network");
-  }
-  const text = result.stdOut ?? "";
-  const split = text.indexOf("\r\n\r\n");
-  if (split < 0) return { body: text, headers: "" };
-  return { body: text.slice(split + 4), headers: text.slice(0, split) };
-};
-
 export type MiyousheClient = ReturnType<typeof createMiyousheClient>;
 
 export type DiagEntry = {
@@ -654,6 +588,61 @@ export type DiagEntry = {
 
 const diagLog: DiagEntry[] = [];
 
+// Diagnostics are copy-pasted into issues, so they must never contain a
+// credential value: token/ticket/cookie fields are redacted before an entry is
+// even stored.
+const SENSITIVE_DIAG_KEY = /token|ticket|cookie|stoken|ltoken|authkey|session/i;
+const SENSITIVE_DIAG_PATH = /token|ticket|login|passport/i;
+
+function redactDiagnosticValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactDiagnosticValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(
+      value as Record<string, unknown>
+    )) {
+      out[key] = SENSITIVE_DIAG_KEY.test(key)
+        ? "***"
+        : redactDiagnosticValue(item);
+    }
+    return out;
+  }
+  return value;
+}
+
+function redactDiagnosticText(text: string): string {
+  if (!text) return text;
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      return JSON.stringify(redactDiagnosticValue(JSON.parse(trimmed)));
+    } catch {
+      /* fall through to the pattern-based scrub */
+    }
+  }
+  return text.replace(
+    /((?:login_)?ticket|(?:l|s)?token(?:_v\d)?|cookie_token(?:_v\d)?|cookie)(\s*[=:]\s*)([^&\s;"',]+)/gi,
+    "$1$2***"
+  );
+}
+
+function redactDiagnosticPath(path: string): string {
+  try {
+    const base = "https://diagnostic.invalid";
+    const parsed = new URL(path, base);
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (SENSITIVE_DIAG_KEY.test(key)) {
+        parsed.searchParams.set(key, "***");
+      }
+    }
+    const relative = path.startsWith("/") && !path.startsWith("//");
+    const prefix = relative || parsed.origin === base ? "" : parsed.origin;
+    return `${prefix}${parsed.pathname}${parsed.search}`;
+  } catch {
+    return redactDiagnosticText(path);
+  }
+}
+
 export function getBuildTag(): string {
   return GA_BUILD;
 }
@@ -667,7 +656,12 @@ export function clearDiagnostics() {
 }
 
 function pushDiag(entry: DiagEntry) {
-  diagLog.push(entry);
+  diagLog.push({
+    ...entry,
+    path: redactDiagnosticPath(entry.path),
+    message: redactDiagnosticText(entry.message ?? ""),
+    dataHead: redactDiagnosticText(entry.dataHead ?? ""),
+  });
   if (diagLog.length > 40) diagLog.shift();
 }
 
@@ -687,23 +681,30 @@ export function currentDeviceId(): string {
  * back to curl when the helper is not packaged.
  */
 const preferredHttp: HttpClient = async request => {
-  if (await nativeRecordAvailable()) {
-    try {
-      return await nativeHttp(request);
-    } catch (error) {
-      pushDiag({
-        time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-        path: "transport/native",
-        method: request.method,
-        appVersion: "-",
-        clientType: "-",
-        retcode: "native-error",
-        message: error instanceof Error ? error.message : String(error),
-        dataHead: request.url,
-      });
-    }
+  if (!(await nativeRecordAvailable())) {
+    throw new MiyousheError(-1, "当前环境不支持原生网络传输", "network");
   }
-  return curlHttp(request);
+  try {
+    return await nativeHttp(request);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    pushDiag({
+      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      path: "transport/native",
+      method: request.method,
+      appVersion: "-",
+      clientType: "-",
+      retcode: "native-error",
+      message: detail,
+      dataHead: redactDiagnosticPath(request.url),
+    });
+    // No curl fallback: it would put the Cookie on the command line.
+    throw new MiyousheError(
+      -1,
+      `原生网络请求失败：${redactDiagnosticText(detail)}`,
+      "network"
+    );
+  }
 };
 
 export function createMiyousheClient(http: HttpClient = preferredHttp) {
@@ -749,6 +750,7 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
         : "none",
     };
 
+    const sensitiveResponse = SENSITIVE_DIAG_PATH.test(path);
     let envelope: ApiEnvelope<T>;
     try {
       envelope = JSON.parse(text) as ApiEnvelope<T>;
@@ -757,7 +759,9 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
         ...baseDiag,
         retcode: "non-json",
         message: "响应不是 JSON（可能是验证码页面或空响应）",
-        dataHead: text.slice(0, 180),
+        dataHead: sensitiveResponse
+          ? "（已脱敏）"
+          : redactDiagnosticText(text.slice(0, 180)),
       });
       throw new MiyousheError(-1, "米游社返回了无法解析的数据", "api");
     }
@@ -766,7 +770,9 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
         ...baseDiag,
         retcode: "no-retcode",
         message: "响应里没有 retcode",
-        dataHead: text.slice(0, 180),
+        dataHead: sensitiveResponse
+          ? "（已脱敏）"
+          : redactDiagnosticText(text.slice(0, 180)),
       });
       throw new MiyousheError(-1, "米游社返回了异常数据", "api");
     }
@@ -774,8 +780,10 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       ...baseDiag,
       retcode: envelope.retcode,
       message: envelope.message ?? "",
-      dataHead: envelope.data
-        ? JSON.stringify(envelope.data).slice(0, 220)
+      dataHead: sensitiveResponse
+        ? "（已脱敏）"
+        : envelope.data
+        ? redactDiagnosticText(JSON.stringify(envelope.data).slice(0, 220))
         : "",
     });
     if ([1034, 10035, 5003, 10041, 10306].includes(envelope.retcode)) {

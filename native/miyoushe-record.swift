@@ -1,5 +1,6 @@
 import Cocoa
 import Foundation
+import Security
 import WebKit
 
 // A tiny native companion for the Game Assistant. It exists for two reasons:
@@ -27,12 +28,22 @@ private func fail(_ message: String, code: Int32) -> Int32 {
     return code
 }
 
-private func runHttp(path: String) -> Int32 {
-    guard let data = FileManager.default.contents(atPath: path),
-          let spec = try? JSONDecoder().decode(HttpSpec.self, from: data),
+private func runHttp(input: String) -> Int32 {
+    let data: Data
+    if input == "-" {
+        // The launcher pipes the request over stdin so no Cookie-bearing
+        // payload ever lands on disk.
+        data = FileHandle.standardInput.readDataToEndOfFile()
+    } else {
+        guard let fileData = FileManager.default.contents(atPath: input) else {
+            return fail("bad request file", code: 2)
+        }
+        data = fileData
+    }
+    guard let spec = try? JSONDecoder().decode(HttpSpec.self, from: data),
           let url = URL(string: spec.url)
     else {
-        return fail("bad request file", code: 2)
+        return fail("bad request", code: 2)
     }
 
     var request = URLRequest(url: url, timeoutInterval: 25)
@@ -61,6 +72,71 @@ private func runHttp(path: String) -> Int32 {
     }
     FileHandle.standardOutput.write(payload)
     return 0
+}
+
+// MARK: - Keychain helpers
+//
+// Credentials only travel over stdin/stdout, never as process arguments.
+// These use the legacy file keychain with the helper's own code identity as
+// the ACL. Once releases carry a Developer ID signature and a
+// keychain-access-group entitlement this should switch to
+// kSecUseDataProtectionKeychain (see TN3137); ad-hoc builds cannot use it.
+
+private let keychainNotFound: Int32 = 44
+
+private func keychainBaseQuery(service: String, account: String) -> [String: Any] {
+    [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: account,
+    ]
+}
+
+private func keychainGet(service: String, account: String) -> Int32 {
+    var query = keychainBaseQuery(service: service, account: account)
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    if status == errSecSuccess, let data = item as? Data {
+        FileHandle.standardOutput.write(data)
+        return 0
+    }
+    if status == errSecItemNotFound {
+        return keychainNotFound
+    }
+    return fail("keychain get failed (\(status))", code: 3)
+}
+
+private func keychainSet(service: String, account: String) -> Int32 {
+    let secret = FileHandle.standardInput.readDataToEndOfFile()
+    guard !secret.isEmpty else {
+        return fail("empty secret", code: 2)
+    }
+    let query = keychainBaseQuery(service: service, account: account)
+    let update: [String: Any] = [kSecValueData as String: secret]
+    let updateStatus = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+    if updateStatus == errSecSuccess {
+        return 0
+    }
+    if updateStatus == errSecItemNotFound {
+        var add = query
+        add[kSecValueData as String] = secret
+        let addStatus = SecItemAdd(add as CFDictionary, nil)
+        if addStatus == errSecSuccess {
+            return 0
+        }
+        return fail("keychain add failed (\(addStatus))", code: 3)
+    }
+    return fail("keychain update failed (\(updateStatus))", code: 3)
+}
+
+private func keychainDelete(service: String, account: String) -> Int32 {
+    let status = SecItemDelete(keychainBaseQuery(service: service, account: account) as CFDictionary)
+    if status == errSecSuccess || status == errSecItemNotFound {
+        return 0
+    }
+    return fail("keychain delete failed (\(status))", code: 3)
 }
 
 private func escapeJavaScript(_ value: String) -> String {
@@ -201,8 +277,21 @@ private final class CaptchaController: NSObject, NSApplicationDelegate, WKScript
 
 let arguments = CommandLine.arguments
 
-if arguments.count >= 3, arguments[1] == "--http" {
-    exit(runHttp(path: arguments[2]))
+if arguments.count >= 2, arguments[1] == "--http" {
+    let target = arguments.count >= 3 ? arguments[2] : "-"
+    exit(runHttp(input: target))
+}
+
+if arguments.count >= 4, arguments[1] == "--keychain-get" {
+    exit(keychainGet(service: arguments[2], account: arguments[3]))
+}
+
+if arguments.count >= 4, arguments[1] == "--keychain-set" {
+    exit(keychainSet(service: arguments[2], account: arguments[3]))
+}
+
+if arguments.count >= 4, arguments[1] == "--keychain-delete" {
+    exit(keychainDelete(service: arguments[2], account: arguments[3]))
 }
 
 if arguments.count >= 4, arguments[1] == "--captcha" {
@@ -214,4 +303,4 @@ if arguments.count >= 4, arguments[1] == "--captcha" {
     exit(0)
 }
 
-exit(fail("usage: yaaglm-record --http <request.json> | --captcha <gt> <challenge>", code: 1))
+exit(fail("usage: yaaglm-record --http [-] | --keychain-get <service> <account> | --keychain-set <service> <account> | --keychain-delete <service> <account> | --captcha <gt> <challenge>", code: 1))

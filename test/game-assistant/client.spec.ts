@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearDiagnostics,
   createMiyousheClient,
   friendlyError,
+  getDiagnostics,
   MiyousheError,
   type HttpClient,
   type HttpRequest,
@@ -347,6 +349,36 @@ describe("Miyoushe client", () => {
         request.url.includes("/auth/api/getMultiTokenByLoginTicket")
       )
     ).toHaveLength(1);
+  });
+
+  it("redacts login tickets and tokens from diagnostics", async () => {
+    clearDiagnostics();
+    const { client } = mockClient(request => {
+      if (request.url.includes("getMultiTokenByLoginTicket")) {
+        return {
+          retcode: 0,
+          message: "OK",
+          data: {
+            list: [
+              { name: "stoken", token: "stoken-value-secret" },
+              { name: "ltoken", token: "ltoken-value-secret" },
+            ],
+          },
+        };
+      }
+      return { retcode: -100, message: "stop", data: null };
+    });
+
+    await client
+      .exchangeLoginTicket(
+        "login_ticket=ticket-1-secret; login_uid=110030629; ltuid_v2=110030629"
+      )
+      .catch(() => undefined);
+
+    const dump = JSON.stringify(getDiagnostics());
+    expect(dump).not.toContain("ticket-1-secret");
+    expect(dump).not.toContain("stoken-value-secret");
+    expect(dump).not.toContain("ltoken-value-secret");
   });
 
   it("leaves an existing ltoken cookie untouched", async () => {

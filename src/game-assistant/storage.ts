@@ -1,8 +1,10 @@
-import { build } from "@platform/shell";
 import { createStorage, globalStorage, type Storage } from "@runtime/storage";
+import { runRecordHelper } from "./native-helper";
 
-const KEYCHAIN_SERVICE = "Yaaglm Game Assistant";
+const KEYCHAIN_SERVICE = "Yaaglm Game Assistant v2";
 const KEYCHAIN_ACCOUNT = "miyoushe-cookie";
+// Written by builds before v40; purged on load and never read again.
+const LEGACY_KEYCHAIN_SERVICE = "Yaaglm Game Assistant";
 const FALLBACK_COOKIE_KEY = "game_assistant_cookie_fallback_v1";
 const SETTINGS_KEY = "game_assistant_settings_v1";
 
@@ -73,76 +75,68 @@ export async function saveAssistantSettings(
   await settingsStorage(storage).setKey(SETTINGS_KEY, JSON.stringify(settings));
 }
 
-async function runSecurity(
-  segments: string[]
-): Promise<{ exitCode: number; stdOut: string }> {
+/**
+ * Credentials live in the system keychain only. The helper talks to the
+ * Security framework itself and receives the secret on stdin, so the cookie
+ * never shows up in argv (`ps`) or in a plaintext fallback file.
+ */
+async function readKeychainCookie(): Promise<string> {
   try {
-    // Direct exec: `@runtime/command-runner` logs every command. Cookies must
-    // never enter yaaglm.log.
-    const result = await Neutralino.os.execCommand(build(segments), {});
-    return { exitCode: result.exitCode, stdOut: result.stdOut };
+    const result = await runRecordHelper(
+      ["--keychain-get", KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT],
+      undefined,
+      15_000
+    );
+    return result.exitCode === 0 ? result.stdOut : "";
   } catch {
-    return { exitCode: -1, stdOut: "" };
+    return "";
   }
 }
 
-async function readKeychainCookie(): Promise<string> {
-  const result = await runSecurity([
-    "security",
-    "find-generic-password",
-    "-s",
-    KEYCHAIN_SERVICE,
-    "-a",
-    KEYCHAIN_ACCOUNT,
-    "-w",
-  ]);
-  return result.exitCode === 0 ? result.stdOut.trim() : "";
-}
-
 async function saveKeychainCookie(cookie: string): Promise<boolean> {
-  const result = await runSecurity([
-    "security",
-    "add-generic-password",
-    "-U",
-    "-s",
-    KEYCHAIN_SERVICE,
-    "-a",
-    KEYCHAIN_ACCOUNT,
-    "-T",
-    "/usr/bin/security",
-    "-w",
-    cookie,
-  ]);
-  return result.exitCode === 0;
+  try {
+    const result = await runRecordHelper(
+      ["--keychain-set", KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT],
+      cookie,
+      15_000
+    );
+    return result.exitCode === 0;
+  } catch {
+    return false;
+  }
 }
 
-async function deleteKeychainCookie(): Promise<void> {
-  await runSecurity([
-    "security",
-    "delete-generic-password",
-    "-s",
-    KEYCHAIN_SERVICE,
-    "-a",
-    KEYCHAIN_ACCOUNT,
-  ]);
+async function deleteKeychainCookie(service = KEYCHAIN_SERVICE): Promise<void> {
+  try {
+    await runRecordHelper(
+      ["--keychain-delete", service, KEYCHAIN_ACCOUNT],
+      undefined,
+      15_000
+    );
+  } catch {
+    /* keychain unavailable */
+  }
+}
+
+let legacyPurged = false;
+
+async function purgeLegacySecrets(storage: Storage): Promise<void> {
+  try {
+    await storage.setKey(FALLBACK_COOKIE_KEY, null);
+  } catch {
+    /* nothing stored */
+  }
+  if (legacyPurged) return;
+  legacyPurged = true;
+  await deleteKeychainCookie(LEGACY_KEYCHAIN_SERVICE);
 }
 
 export async function loadStoredCookie(
   storage: Storage = createStorage()
 ): Promise<StoredCookie> {
+  await purgeLegacySecrets(storage);
   const keychain = await readKeychainCookie();
   if (keychain) return { cookie: keychain, secure: true };
-
-  const fallback = await storage.getKeyOrDefault(FALLBACK_COOKIE_KEY, "");
-  if (fallback) {
-    try {
-      const parsed = JSON.parse(fallback) as { cookie?: string };
-      if (parsed.cookie) return { cookie: parsed.cookie, secure: false };
-    } catch {
-      // Old or corrupt fallback; treat as empty.
-    }
-  }
-
   return { cookie: "", secure: false };
 }
 
@@ -150,23 +144,18 @@ export async function saveStoredCookie(
   cookie: string,
   storage: Storage = createStorage()
 ): Promise<boolean> {
-  if (await saveKeychainCookie(cookie)) {
-    await storage.setKey(FALLBACK_COOKIE_KEY, null);
-    return true;
-  }
-
-  await storage.setKey(
-    FALLBACK_COOKIE_KEY,
-    JSON.stringify({ cookie, savedAt: Date.now() })
-  );
-  return false;
+  await purgeLegacySecrets(storage);
+  const saved = await saveKeychainCookie(cookie);
+  await storage.setKey(FALLBACK_COOKIE_KEY, null).catch(() => undefined);
+  return saved;
 }
 
 export async function clearStoredCookie(
   storage: Storage = createStorage()
 ): Promise<void> {
   await deleteKeychainCookie();
-  await storage.setKey(FALLBACK_COOKIE_KEY, null);
+  await deleteKeychainCookie(LEGACY_KEYCHAIN_SERVICE);
+  await storage.setKey(FALLBACK_COOKIE_KEY, null).catch(() => undefined);
 }
 
 export async function clearStoredCookieForTest(storage: Storage) {

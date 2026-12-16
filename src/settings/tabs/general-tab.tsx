@@ -7,6 +7,7 @@ import { SettingsTabPanel } from "./settings-tab-panel";
 export function GeneralTab(props: {
   locale: Locale;
   DisableVideoBackgroundConfig: () => JSXElement;
+  GameAssistantConfig: () => JSXElement;
   AutoUpdateConfig: () => JSXElement;
   LocaleConfig: () => JSXElement;
   ThemeColorConfig: () => JSXElement;
@@ -21,6 +22,8 @@ export function GeneralTab(props: {
         <props.ThemeColorConfig />
         <Divider />
         <props.DisableVideoBackgroundConfig />
+        <Divider />
+        <props.GameAssistantConfig />
         <Divider />
         <props.LocaleConfig />
         <Divider />

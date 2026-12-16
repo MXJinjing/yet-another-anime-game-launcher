@@ -454,32 +454,35 @@ export async function createHypLauncher({
   // Global (launcher-wide) settings: General / Wine / Licenses. Wine
   // environment install/uninstall/reset and launcher-level preferences live
   // here and are shared by every game.
-  const { UI: GlobalConfigurationUI, disableVideoBackground } =
-    await createGlobalSettings({
-      wine: baseWine,
-      wineDistroId,
-      wineInstalled,
-      locale,
-      actionDisabled: () => _actionDisabled(),
-      launcherDataBusy: () => _launcherDataBusy(),
-      gameDirectories: () => games.map(game => game.client.installDir()),
-      onEnableWineDistro: (distro, onDone) =>
-        requestWineDistroEnable(distro, onDone),
-      onDownloadWineDistro: (distro, onDone, onProgress, onFinished) =>
-        requestWineDistroDownload(distro, onDone, onProgress, onFinished),
-      onUninstallWineDistro: (distro, onDone) =>
-        requestWineDistroUninstall(distro, onDone),
-      onWineDistroInitialized: onDone => {
-        markWineDistroEnabled = onDone;
-      },
-      wineDistroUsages: () =>
-        games.flatMap(game => {
-          const distroId = game.wineTag?.();
-          return distroId ? [{ distroId, label: game.title }] : [];
-        }),
-      onResetWineEnv,
-      modalTitle: () => locale.get("SETTING_GLOBAL"),
-    });
+  const {
+    UI: GlobalConfigurationUI,
+    disableVideoBackground,
+    gameAssistantEnabled,
+  } = await createGlobalSettings({
+    wine: baseWine,
+    wineDistroId,
+    wineInstalled,
+    locale,
+    actionDisabled: () => _actionDisabled(),
+    launcherDataBusy: () => _launcherDataBusy(),
+    gameDirectories: () => games.map(game => game.client.installDir()),
+    onEnableWineDistro: (distro, onDone) =>
+      requestWineDistroEnable(distro, onDone),
+    onDownloadWineDistro: (distro, onDone, onProgress, onFinished) =>
+      requestWineDistroDownload(distro, onDone, onProgress, onFinished),
+    onUninstallWineDistro: (distro, onDone) =>
+      requestWineDistroUninstall(distro, onDone),
+    onWineDistroInitialized: onDone => {
+      markWineDistroEnabled = onDone;
+    },
+    wineDistroUsages: () =>
+      games.flatMap(game => {
+        const distroId = game.wineTag?.();
+        return distroId ? [{ distroId, label: game.title }] : [];
+      }),
+    onResetWineEnv,
+    modalTitle: () => locale.get("SETTING_GLOBAL"),
+  });
 
   const { selectPath } = await createGameInstallationDirectorySanitizer({
     openFolderDialog: async () =>
@@ -708,7 +711,10 @@ export async function createHypLauncher({
       });
     });
     const initialAssistantOpen =
-      showLibrary && anyInstalled && lastView === "assistant";
+      showLibrary &&
+      anyInstalled &&
+      gameAssistantEnabled() &&
+      lastView === "assistant";
     const [assistantOpen, setAssistantOpen] =
       createSignal(initialAssistantOpen);
     const initialLibraryOpen =
@@ -763,6 +769,7 @@ export async function createHypLauncher({
     }
 
     function openAssistant() {
+      if (!gameAssistantEnabled()) return;
       if (assistantOpen()) {
         closeAssistant();
         return;
@@ -774,6 +781,10 @@ export async function createHypLauncher({
         void setKey("hyp_last_view", "assistant");
       }
     }
+
+    createEffect(() => {
+      if (!gameAssistantEnabled() && assistantOpen()) closeAssistant();
+    });
 
     const libraryItems = () =>
       games.map(
@@ -2445,7 +2456,7 @@ export async function createHypLauncher({
               )}
             </For>
           </div>
-          <Show when={showLibrary}>
+          <Show when={showLibrary && gameAssistantEnabled()}>
             <button
               classList={{
                 "hyp-rail-button": true,
