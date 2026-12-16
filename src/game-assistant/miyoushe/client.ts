@@ -583,7 +583,6 @@ export type DiagEntry = {
   message: string;
   dataHead: string;
   fp?: string;
-  cookie?: string;
 };
 
 const diagLog: DiagEntry[] = [];
@@ -737,7 +736,6 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       /* keep raw url */
     }
     const headerMap = request.headers ?? {};
-    const cookieHeader = headerMap.Cookie ?? cookie;
     const baseDiag = {
       time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
       path,
@@ -745,9 +743,6 @@ export function createMiyousheClient(http: HttpClient = preferredHttp) {
       appVersion: headerMap["x-rpc-app_version"] ?? "-",
       clientType: headerMap["x-rpc-client_type"] ?? "-",
       fp: headerMap["x-rpc-device_fp"] ? "yes" : "no",
-      cookie: cookieHeader
-        ? Object.keys(parseCookie(cookieHeader)).join(",")
-        : "none",
     };
 
     const sensitiveResponse = SENSITIVE_DIAG_PATH.test(path);

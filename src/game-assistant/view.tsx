@@ -531,7 +531,7 @@ export function GameAssistantView(props: GameAssistantViewProps) {
             `${row.time}  ${row.method} ${row.path}\n` +
             `  retcode=${row.retcode}  message=${row.message || "-"}\n` +
             `  app_version=${row.appVersion}  client_type=${row.clientType}\n` +
-            `  fp=${row.fp ?? "-"}  cookie=${row.cookie ?? "-"}\n` +
+            `  fp=${row.fp ?? "-"}\n` +
             `  data=${row.dataHead || "-"}`
         ),
     ].join("\n\n");
