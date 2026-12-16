@@ -155,6 +155,8 @@ import {
   type PullArchiveStatus,
 } from "@src/pull-analysis/panel";
 import { PullAnalysisButton } from "@src/pull-analysis/launch-tools";
+import { RosterButton } from "@src/roster-analysis/launch-tools";
+import { RosterDialog } from "@src/roster-analysis/roster-dialog";
 import { reportActionFailure } from "./action-failure";
 import { forceStopThenLaunch } from "./force-stop-launch";
 import type {
@@ -601,6 +603,7 @@ export async function createHypLauncher({
       );
     const pullGame = () => pullGameFor(selectedGame());
     const [pullsOpen, setPullsOpen] = createSignal(false);
+    const [rosterOpen, setRosterOpen] = createSignal(false);
     const [pullArchiveStatus, setPullArchiveStatus] =
       createSignal<PullArchiveStatus>("loading");
     const pullText = (zh: string, en: string) =>
@@ -2679,6 +2682,11 @@ export async function createHypLauncher({
                     setPullsOpen(true);
                   }}
                 />
+                <RosterButton
+                  disabled={libraryMounted() || downloadManagerOpen()}
+                  label={pullText("角色练度", "Character builds")}
+                  onClick={() => setRosterOpen(true)}
+                />
               </Show>
               <button
                 classList={{
@@ -3277,6 +3285,23 @@ export async function createHypLauncher({
               }
               game={game()}
               title={selectedGame().title}
+              chinese={locale.currentLanguage.startsWith("zh")}
+              accent={themeHex()}
+              accentText={themeText()}
+            />
+          )}
+        </Show>
+
+        <Show when={pullGame()}>
+          {game => (
+            <RosterDialog
+              opened={rosterOpen()}
+              onClose={() => setRosterOpen(false)}
+              onOpenPulls={() => {
+                setRosterOpen(false);
+                setPullsOpen(true);
+              }}
+              game={game()}
               chinese={locale.currentLanguage.startsWith("zh")}
               accent={themeHex()}
               accentText={themeText()}
