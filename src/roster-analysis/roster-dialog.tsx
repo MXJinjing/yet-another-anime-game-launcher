@@ -41,6 +41,7 @@ export function RosterDialog(props: {
   const [result, setResult] = createSignal<RosterResult>();
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<RosterErrorCode>();
+  const [selectedCharacterId, setSelectedCharacterId] = createSignal<string>();
   let requestId = 0;
 
   const panelTheme = () => ({
@@ -104,6 +105,7 @@ export function RosterDialog(props: {
       setLoading(false);
       return;
     }
+    if (!force) setSelectedCharacterId(undefined);
     const id = ++requestId;
     setLoading(true);
     setError(undefined);
@@ -129,6 +131,7 @@ export function RosterDialog(props: {
         setResult(undefined);
         setError(undefined);
         setSelectedUid("");
+        setSelectedCharacterId(undefined);
         setAccounts([]);
         setArchiveLoaded(false);
         if (!opened) return;
@@ -168,6 +171,9 @@ export function RosterDialog(props: {
   const characters = () => result()?.characters ?? [];
   const profileTitle = createMemo(
     () => profile()?.nickname || t("角色展柜", "Character showcase")
+  );
+  const selectedCharacter = createMemo(() =>
+    characters().find(character => character.id === selectedCharacterId())
   );
 
   return (
@@ -282,45 +288,62 @@ export function RosterDialog(props: {
         </Show>
 
         <Show when={archiveLoaded() && result() && characters().length > 0}>
-          <div class="roster-grid">
-            <For each={characters()}>
-              {character => (
-                <RosterCard
-                  game={props.game}
-                  character={character}
-                  chinese={props.chinese}
-                  constellationLabel={constellationLabel()}
-                  itemNoun={itemNoun()}
-                  gradeText={gradeText(character.grade)}
-                />
-              )}
-            </For>
-          </div>
-          <p class="roster-note">
-            {t(
-              "评分按等级、阶数、武器、技能和装备等级估算，仅供参考。",
-              "Score is a local estimate based on level, upgrades, weapon, skills, and gear."
+          <Show
+            when={selectedCharacter()}
+            fallback={
+              <>
+                <div class="roster-grid">
+                  <For each={characters()}>
+                    {character => (
+                      <RosterCard
+                        game={props.game}
+                        character={character}
+                        chinese={props.chinese}
+                        constellationLabel={constellationLabel()}
+                        itemNoun={itemNoun()}
+                        gradeText={gradeText(character.grade)}
+                        onOpen={() => setSelectedCharacterId(character.id)}
+                      />
+                    )}
+                  </For>
+                </div>
+                <p class="roster-note">
+                  {t(
+                    "点击角色查看武器、技能和装备详情。评分按等级、阶数、武器、技能和装备等级估算，仅供参考。",
+                    "Select a character for weapon, skill, and gear details. Score is a local estimate based on level, upgrades, weapon, skills, and gear."
+                  )}
+                </p>
+              </>
+            }
+          >
+            {character => (
+              <RosterDetail
+                game={props.game}
+                character={character()}
+                chinese={props.chinese}
+                constellationLabel={constellationLabel()}
+                itemNoun={itemNoun()}
+                gradeText={gradeText(character().grade)}
+                onBack={() => setSelectedCharacterId(undefined)}
+              />
             )}
-          </p>
+          </Show>
         </Show>
       </div>
     </AppModal>
   );
 }
 
-function RosterCard(props: {
+function RosterAvatar(props: {
   game: RosterGame;
-  character: RosterCharacter;
-  chinese: boolean;
-  constellationLabel: string;
-  itemNoun: string;
-  gradeText: string;
+  icon?: string;
+  name: string;
+  large?: boolean;
 }) {
-  const t = (zh: string, en: string) => (props.chinese ? zh : en);
   const [portrait, setPortrait] = createSignal<string>();
 
   createEffect(() => {
-    const icon = props.character.icon;
+    const icon = props.icon;
     if (!icon || props.game !== "hk4e") {
       setPortrait(undefined);
       return;
@@ -341,7 +364,36 @@ function RosterCard(props: {
     };
   });
 
-  const initial = () => props.character.name.slice(0, 1) || "?";
+  const initial = () => props.name.slice(0, 1) || "?";
+  const classes = () =>
+    `roster-avatar${props.large ? " roster-avatar--large" : ""}${
+      portrait() ? " roster-avatar--image" : ""
+    }`;
+
+  return (
+    <Show
+      when={portrait()}
+      fallback={
+        <span class={classes()} aria-hidden="true">
+          {initial()}
+        </span>
+      }
+    >
+      {url => <img class={classes()} src={url()} alt="" />}
+    </Show>
+  );
+}
+
+function RosterCard(props: {
+  game: RosterGame;
+  character: RosterCharacter;
+  chinese: boolean;
+  constellationLabel: string;
+  itemNoun: string;
+  gradeText: string;
+  onOpen: () => void;
+}) {
+  const t = (zh: string, en: string) => (props.chinese ? zh : en);
   const averageItemLevel = () =>
     Math.round(average(props.character.itemLevels));
   const rarityStars = () => {
@@ -350,24 +402,18 @@ function RosterCard(props: {
   };
 
   return (
-    <article class="roster-card">
+    <button
+      class="roster-card"
+      type="button"
+      onClick={props.onOpen}
+      aria-label={`${props.character.name} ${t("查看详情", "View details")}`}
+    >
       <div class="roster-card-head">
-        <Show
-          when={portrait()}
-          fallback={
-            <span class="roster-avatar" aria-hidden="true">
-              {initial()}
-            </span>
-          }
-        >
-          {url => (
-            <img
-              class="roster-avatar roster-avatar--image"
-              src={url()}
-              alt=""
-            />
-          )}
-        </Show>
+        <RosterAvatar
+          game={props.game}
+          icon={props.character.icon}
+          name={props.character.name}
+        />
         <div class="roster-card-title">
           <strong>{props.character.name}</strong>
           <span class="roster-card-sub">
@@ -430,6 +476,232 @@ function RosterCard(props: {
         </div>
         <span class="roster-grade">{props.gradeText}</span>
       </div>
-    </article>
+      <span class="roster-card-more">{t("查看详情", "View details")} →</span>
+    </button>
+  );
+}
+
+function RosterDetail(props: {
+  game: RosterGame;
+  character: RosterCharacter;
+  chinese: boolean;
+  constellationLabel: string;
+  itemNoun: string;
+  gradeText: string;
+  onBack: () => void;
+}) {
+  const t = (zh: string, en: string) => (props.chinese ? zh : en);
+  const character = () => props.character;
+  const averageItemLevel = () => Math.round(average(character().itemLevels));
+  const rarityStars = () => {
+    const rarity = clamp(character().rarity ?? 0, 0, 5);
+    return rarity > 0 ? "★".repeat(rarity) : "";
+  };
+  const artifactLevel = (level: number) =>
+    props.game === "nap" ? `Lv.${level}` : `+${level}`;
+
+  return (
+    <section class="roster-detail">
+      <div class="roster-detail-bar">
+        <button class="roster-back" type="button" onClick={props.onBack}>
+          ← {t("返回角色列表", "Back to roster")}
+        </button>
+        <span class="roster-grade">{props.gradeText}</span>
+      </div>
+
+      <div class="roster-detail-head">
+        <RosterAvatar
+          game={props.game}
+          icon={character().icon}
+          name={character().name}
+          large
+        />
+        <div class="roster-detail-title">
+          <div class="roster-detail-name-row">
+            <strong>{character().name}</strong>
+            <Show
+              when={character().rarityLabel}
+              fallback={
+                <span class="roster-detail-stars">{rarityStars()}</span>
+              }
+            >
+              <span class="roster-rarity-label">{character().rarityLabel}</span>
+            </Show>
+          </div>
+          <div class="roster-tags">
+            <span>
+              Lv.{character().level} / {character().maxLevel}
+            </span>
+            <span>
+              {props.constellationLabel} {character().constellation} /{" "}
+              {character().constellationMax}
+            </span>
+            <Show when={character().element}>
+              <span>{character().element}</span>
+            </Show>
+            <Show when={character().specialty}>
+              <span>{character().specialty}</span>
+            </Show>
+          </div>
+        </div>
+        <div class="roster-detail-score">
+          <span class="roster-score">{character().score}</span>
+          <div class="roster-score-track" aria-hidden="true">
+            <span style={{ width: `${character().score}%` }} />
+          </div>
+        </div>
+      </div>
+
+      <div class="roster-detail-columns">
+        <section class="roster-detail-section">
+          <h3>{t("武器", "Weapon")}</h3>
+          <Show
+            when={character().weapon}
+            fallback={
+              <p class="roster-detail-empty">
+                {t("未装备武器", "No weapon equipped")}
+              </p>
+            }
+          >
+            {weapon => (
+              <div class="roster-detail-card">
+                <div class="roster-detail-card-head">
+                  <strong>{weapon().name}</strong>
+                  <span>
+                    Lv.{weapon().level}
+                    <Show when={weapon().maxLevel}>
+                      {max => <> / {max()}</>}
+                    </Show>{" "}
+                    · {t("精", "R")}
+                    {weapon().refinement}
+                  </span>
+                </div>
+                <Show when={weapon().stats?.length}>
+                  <dl class="roster-stat-list">
+                    <For each={weapon().stats}>
+                      {stat => (
+                        <div>
+                          <dt>{stat.label}</dt>
+                          <dd>{stat.value}</dd>
+                        </div>
+                      )}
+                    </For>
+                  </dl>
+                </Show>
+              </div>
+            )}
+          </Show>
+        </section>
+
+        <section class="roster-detail-section">
+          <h3>{t("技能", "Skills")}</h3>
+          <Show
+            when={character().skillDetails?.length || character().skills.length}
+            fallback={
+              <p class="roster-detail-empty">
+                {t("暂无技能数据", "No skill data")}
+              </p>
+            }
+          >
+            <div class="roster-skill-list">
+              <Show
+                when={character().skillDetails?.length}
+                fallback={
+                  <For each={character().skills}>
+                    {(levelValue, index) => (
+                      <div class="roster-skill-row">
+                        <span>
+                          {t("技能", "Skill")} {index() + 1}
+                        </span>
+                        <strong>Lv.{levelValue}</strong>
+                      </div>
+                    )}
+                  </For>
+                }
+              >
+                <For each={character().skillDetails}>
+                  {(skill, index) => (
+                    <div class="roster-skill-row">
+                      <span>
+                        {skill.name ?? `${t("技能", "Skill")} ${index() + 1}`}
+                        <Show when={skill.kind}>
+                          <em>{skill.kind}</em>
+                        </Show>
+                      </span>
+                      <strong>
+                        Lv.{skill.level}
+                        <Show when={skill.maxLevel}>
+                          {max => <> / {max()}</>}
+                        </Show>
+                      </strong>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </Show>
+        </section>
+      </div>
+
+      <section class="roster-detail-section">
+        <div class="roster-detail-section-head">
+          <h3>{props.itemNoun}</h3>
+          <Show when={character().itemLevels.length > 0}>
+            <span>
+              {character().itemLevels.length} {t("件", "pcs")} ·{" "}
+              {t("平均 +", "Avg +")}
+              {averageItemLevel()}
+            </span>
+          </Show>
+        </div>
+        <Show
+          when={character().artifacts?.length}
+          fallback={
+            <p class="roster-detail-empty">
+              {t("暂无装备详情", "No gear details")}
+            </p>
+          }
+        >
+          <div class="roster-artifact-grid">
+            <For each={character().artifacts}>
+              {artifact => (
+                <article class="roster-artifact">
+                  <div class="roster-artifact-head">
+                    <strong>{artifact.slot ?? t("装备", "Gear")}</strong>
+                    <span>{artifactLevel(artifact.level)}</span>
+                  </div>
+                  <Show when={artifact.setName}>
+                    <p class="roster-artifact-set">{artifact.setName}</p>
+                  </Show>
+                  <Show when={artifact.name}>
+                    <p class="roster-artifact-name">{artifact.name}</p>
+                  </Show>
+                  <Show when={artifact.mainStat}>
+                    {main => (
+                      <div class="roster-artifact-main">
+                        <span>{main().label}</span>
+                        <strong>{main().value}</strong>
+                      </div>
+                    )}
+                  </Show>
+                  <Show when={artifact.subStats?.length}>
+                    <ul class="roster-artifact-subs">
+                      <For each={artifact.subStats}>
+                        {sub => (
+                          <li>
+                            <span>{sub.label}</span>
+                            <span>{sub.value}</span>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
+                </article>
+              )}
+            </For>
+          </div>
+        </Show>
+      </section>
+    </section>
   );
 }

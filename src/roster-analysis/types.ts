@@ -3,12 +3,36 @@ import type { PullGame } from "../pull-analysis/games";
 export type RosterGame = PullGame;
 export type RosterGrade = "graduate" | "near" | "forming" | "starter";
 
+export type RosterStat = {
+  label: string;
+  value: string;
+};
+
 export type RosterWeapon = {
   name: string;
   level: number;
   refinement: number;
   maxLevel: number;
   rarity?: number;
+  stats?: RosterStat[];
+};
+
+export type RosterArtifact = {
+  slot?: string;
+  name?: string;
+  setName?: string;
+  level: number;
+  maxLevel: number;
+  rarity?: number;
+  mainStat?: RosterStat;
+  subStats?: RosterStat[];
+};
+
+export type RosterSkill = {
+  name?: string;
+  kind?: string;
+  level: number;
+  maxLevel?: number;
 };
 
 export type RosterCharacter = {
@@ -25,8 +49,10 @@ export type RosterCharacter = {
   constellationMax: number;
   weapon?: RosterWeapon;
   skills: number[];
+  skillDetails?: RosterSkill[];
   itemLevels: number[];
   itemMax: number;
+  artifacts?: RosterArtifact[];
   itemSet?: string;
   score: number;
   grade: RosterGrade;

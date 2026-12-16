@@ -276,3 +276,341 @@
   font-size: 11px;
   text-align: right;
 }
+
+.roster-card {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.roster-card:hover,
+.roster-card:focus-visible {
+  border-color: var(--miyo-accent);
+  outline: none;
+}
+
+.roster-card:hover {
+  transform: translateY(-1px);
+}
+
+.roster-card-more {
+  align-self: flex-end;
+  color: var(--miyo-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.roster-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.roster-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.roster-back {
+  border: 1px solid var(--miyo-line);
+  border-radius: 9px;
+  background: var(--miyo-panel);
+  color: var(--miyo-text);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.roster-back:hover,
+.roster-back:focus-visible {
+  border-color: var(--miyo-accent);
+  outline: none;
+}
+
+.roster-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 14px;
+  background: var(--miyo-panel);
+}
+
+.roster-avatar--large {
+  width: 58px;
+  height: 58px;
+  flex-basis: 58px;
+  font-size: 23px;
+}
+
+.roster-detail-title {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.roster-detail-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roster-detail-name-row strong {
+  font-size: 19px;
+}
+
+.roster-detail-stars {
+  color: var(--miyo-accent);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.roster-detail-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 92px;
+}
+
+.roster-detail-score .roster-score-track {
+  width: 92px;
+}
+
+.roster-detail-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.roster-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.roster-detail-section h3,
+.roster-detail-section-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.roster-detail-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.roster-detail-section-head > span {
+  color: var(--miyo-muted);
+  font-size: 11px;
+}
+
+.roster-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 12px;
+  background: var(--miyo-panel);
+}
+
+.roster-detail-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roster-detail-card-head strong {
+  font-size: 13px;
+}
+
+.roster-detail-card-head span {
+  color: var(--miyo-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.roster-stat-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.roster-stat-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--miyo-line) 38%, transparent);
+}
+
+.roster-stat-list dt {
+  color: var(--miyo-muted);
+  font-size: 11px;
+}
+
+.roster-stat-list dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 12px;
+  background: var(--miyo-panel);
+}
+
+.roster-skill-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.roster-skill-row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.roster-skill-row em {
+  margin-left: 6px;
+  color: var(--miyo-muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.roster-skill-row strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-detail-empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--miyo-line);
+  border-radius: 12px;
+  color: var(--miyo-muted);
+  font-size: 12px;
+}
+
+.roster-artifact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.roster-artifact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 12px;
+  background: var(--miyo-panel);
+  min-width: 0;
+}
+
+.roster-artifact-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roster-artifact-head strong {
+  font-size: 12px;
+}
+
+.roster-artifact-head span {
+  color: var(--miyo-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.roster-artifact-set,
+.roster-artifact-name {
+  margin: 0;
+  color: var(--miyo-muted);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.roster-artifact-set {
+  color: var(--miyo-text);
+  font-weight: 600;
+}
+
+.roster-artifact-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--miyo-accent) 14%, transparent);
+  font-size: 12px;
+}
+
+.roster-artifact-main span {
+  color: var(--miyo-muted);
+  font-size: 11px;
+}
+
+.roster-artifact-main strong {
+  color: var(--miyo-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-artifact-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roster-artifact-subs li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--miyo-muted);
+  font-size: 11px;
+}
+
+.roster-artifact-subs li span:last-child {
+  color: var(--miyo-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

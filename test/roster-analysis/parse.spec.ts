@@ -25,12 +25,41 @@ function hk4eFixture() {
           {
             itemId: 14514,
             weapon: { level: 90, affixMap: { "114514": 0 } },
-            flat: { itemType: "ITEM_WEAPON" },
+            flat: {
+              itemType: "ITEM_WEAPON",
+              rankLevel: 5,
+              weaponStats: [
+                { appendPropId: "FIGHT_PROP_BASE_ATTACK", statValue: 542 },
+                { appendPropId: "FIGHT_PROP_CRITICAL_HURT", statValue: 88.2 },
+              ],
+            },
           },
           ...Array.from({ length: 5 }, (_, index) => ({
             itemId: 31543 + index,
             reliquary: { level: 21 },
-            flat: { itemType: "ITEM_RELIQUARY" },
+            flat: {
+              itemType: "ITEM_RELIQUARY",
+              rankLevel: 5,
+              equipType: index === 0 ? "EQUIP_BRACER" : `EQUIP_SLOT_${index}`,
+              ...(index === 0
+                ? {
+                    reliquaryMainstat: {
+                      mainPropId: "FIGHT_PROP_HP",
+                      statValue: 4780,
+                    },
+                    reliquarySubstats: [
+                      {
+                        appendPropId: "FIGHT_PROP_CRITICAL",
+                        statValue: 10.5,
+                      },
+                      {
+                        appendPropId: "FIGHT_PROP_ELEMENT_MASTERY",
+                        statValue: 40,
+                      },
+                    ],
+                  }
+                : {}),
+            },
           })),
         ],
       },
@@ -51,16 +80,35 @@ function hkrpgFixture() {
         level: 80,
         path: { name: "虚无" },
         element: { name: "量子" },
-        light_cone: { name: "测试光锥", level: 80, rank: 1, rarity: 5 },
+        light_cone: {
+          name: "测试光锥",
+          level: 80,
+          rank: 1,
+          rarity: 5,
+          attributes: [{ name: "生命值", display: "1,331" }],
+          properties: [{ name: "暴击率", display: "18.2%" }],
+        },
         skills: [
-          { type: "Normal", level: 10 },
-          { type: "BPSkill", level: 10 },
-          { type: "Ultra", level: 10 },
-          { type: "Talent", level: 10 },
+          { type: "Normal", name: "普攻", level: 10, max_level: 10 },
+          { type: "BPSkill", name: "战技", level: 10, max_level: 15 },
+          { type: "Ultra", name: "终结技", level: 10, max_level: 15 },
+          { type: "Talent", name: "天赋", level: 10, max_level: 15 },
           { type: "Maze", level: 1 },
           { type: "MazeNormal", level: 1 },
         ],
-        relics: Array.from({ length: 6 }, () => ({ level: 15 })),
+        relics: Array.from({ length: 6 }, (_, index) => ({
+          level: 15,
+          type: index + 1,
+          ...(index === 0
+            ? {
+                name: "测试头部",
+                set_name: "测试套装",
+                rarity: 5,
+                main_affix: { name: "生命值", display: "705" },
+                sub_affix: [{ name: "暴击率", display: "3.2%" }],
+              }
+            : {}),
+        })),
         relic_sets: [
           { name: "测试套装", num: 4 },
           { name: "测试套装", num: 2 },
@@ -86,8 +134,23 @@ function napFixture() {
             Level: 60,
             TalentLevel: 6,
             Weapon: { Id: 12001, Level: 60, UpgradeLevel: 5 },
-            EquippedList: Array.from({ length: 6 }, () => ({
-              Equipment: { Level: 15 },
+            EquippedList: Array.from({ length: 6 }, (_, index) => ({
+              Slot: index + 1,
+              Equipment: {
+                Id: index === 0 ? 31021 : undefined,
+                Level: 15,
+                ...(index === 0
+                  ? {
+                      MainPropertyList: [
+                        { PropertyId: 201, PropertyValue: 2400 },
+                      ],
+                      RandomPropertyList: [
+                        { PropertyId: 121, PropertyValue: 19 },
+                        { PropertyId: 202, PropertyValue: 480 },
+                      ],
+                    }
+                  : {}),
+              },
             })),
             SkillLevelList: [
               { Index: 0, Level: 12 },
@@ -148,8 +211,25 @@ describe("parseHk4eShowcase", () => {
       name: "万世流涌大典",
       level: 90,
       refinement: 1,
+      rarity: 5,
+      stats: [
+        { label: "基础攻击力", value: "542" },
+        { label: "暴击伤害", value: "88.2%" },
+      ],
     });
     expect(character.skills).toEqual([10, 8, 9]);
+    expect(character.artifacts).toHaveLength(5);
+    expect(character.artifacts?.[0]).toMatchObject({
+      slot: "生之花",
+      level: 20,
+      maxLevel: 20,
+      rarity: 5,
+      mainStat: { label: "生命值", value: "4780" },
+      subStats: [
+        { label: "暴击率", value: "10.5%" },
+        { label: "元素精通", value: "40" },
+      ],
+    });
     expect(character.itemLevels).toEqual([20, 20, 20, 20, 20]);
     expect(character.score).toBe(84);
     expect(character.grade).toBe("near");
@@ -178,8 +258,27 @@ describe("parseHkrpgShowcase", () => {
       name: "测试光锥",
       level: 80,
       refinement: 1,
+      stats: [
+        { label: "生命值", value: "1,331" },
+        { label: "暴击率", value: "18.2%" },
+      ],
     });
     expect(character.skills).toEqual([10, 10, 10, 10]);
+    expect(character.skillDetails?.[1]).toEqual({
+      name: "战技",
+      kind: undefined,
+      level: 10,
+      maxLevel: 15,
+    });
+    expect(character.artifacts?.[0]).toMatchObject({
+      slot: "头部",
+      name: "测试头部",
+      setName: "测试套装",
+      level: 15,
+      rarity: 5,
+      mainStat: { label: "生命值", value: "705" },
+      subStats: [{ label: "暴击率", value: "3.2%" }],
+    });
     expect(character.itemLevels).toHaveLength(6);
     expect(character.itemSet).toBe("测试套装 · 测试散件");
     expect(character.score).toBe(96);
@@ -218,6 +317,16 @@ describe("parseNapShowcase", () => {
     expect(character.weapon).toMatchObject({ level: 60, refinement: 5 });
     expect(character.skills).toEqual([12, 12, 12, 12]);
     expect(character.itemLevels).toHaveLength(6);
+    expect(character.artifacts?.[0]).toMatchObject({
+      slot: "驱动盘 1",
+      setName: "啄木鸟电音",
+      level: 15,
+      mainStat: { label: "暴击率", value: "24%" },
+      subStats: [
+        { label: "攻击力", value: "19" },
+        { label: "抗暴率", value: "4.8%" },
+      ],
+    });
     expect(character.score).toBe(100);
     expect(character.grade).toBe("graduate");
   });

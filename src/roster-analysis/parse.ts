@@ -2,14 +2,17 @@ import {
   initialCatalog,
   type CatalogItem,
 } from "../pull-analysis/hk4e-catalog";
-import { napAgents, napWeapons } from "./nap-catalog";
+import { napAgents, napDiscs, napProperties, napWeapons } from "./nap-catalog";
 import { calculateScore, clamp, gradeFor, type ScoreInput } from "./score";
 import {
   RosterError,
+  type RosterArtifact,
   type RosterCharacter,
   type RosterGame,
   type RosterProfile,
   type RosterResult,
+  type RosterSkill,
+  type RosterStat,
   type RosterWeapon,
 } from "./types";
 
@@ -47,6 +50,71 @@ function text(value: unknown) {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed || undefined;
+}
+
+function formatNumber(value: number) {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+const hk4ePropertyMeta: Record<string, { label: string; percent?: boolean }> = {
+  FIGHT_PROP_BASE_ATTACK: { label: "基础攻击力" },
+  FIGHT_PROP_HP: { label: "生命值" },
+  FIGHT_PROP_HP_PERCENT: { label: "生命值", percent: true },
+  FIGHT_PROP_ATTACK: { label: "攻击力" },
+  FIGHT_PROP_ATTACK_PERCENT: { label: "攻击力", percent: true },
+  FIGHT_PROP_DEFENSE: { label: "防御力" },
+  FIGHT_PROP_DEFENSE_PERCENT: { label: "防御力", percent: true },
+  FIGHT_PROP_CRITICAL: { label: "暴击率", percent: true },
+  FIGHT_PROP_CRITICAL_HURT: { label: "暴击伤害", percent: true },
+  FIGHT_PROP_CHARGE_EFFICIENCY: { label: "元素充能效率", percent: true },
+  FIGHT_PROP_ELEMENT_MASTERY: { label: "元素精通" },
+  FIGHT_PROP_HEAL_ADD: { label: "治疗加成", percent: true },
+  FIGHT_PROP_SHIELD_COST_MINUS_RATIO: { label: "护盾强效", percent: true },
+  FIGHT_PROP_WATER_ADD_HURT: { label: "水元素伤害加成", percent: true },
+  FIGHT_PROP_FIRE_ADD_HURT: { label: "火元素伤害加成", percent: true },
+  FIGHT_PROP_ICE_ADD_HURT: { label: "冰元素伤害加成", percent: true },
+  FIGHT_PROP_ELEC_ADD_HURT: { label: "雷元素伤害加成", percent: true },
+  FIGHT_PROP_WIND_ADD_HURT: { label: "风元素伤害加成", percent: true },
+  FIGHT_PROP_ROCK_ADD_HURT: { label: "岩元素伤害加成", percent: true },
+  FIGHT_PROP_GRASS_ADD_HURT: { label: "草元素伤害加成", percent: true },
+  FIGHT_PROP_PHYSICAL_ADD_HURT: { label: "物理伤害加成", percent: true },
+};
+
+function hk4eStat(propertyId: unknown, value: unknown): RosterStat | undefined {
+  const id = text(propertyId);
+  const numericValue = numeric(value);
+  if (!id || numericValue === undefined) return undefined;
+  const meta = hk4ePropertyMeta[id];
+  const label = meta?.label ?? id.replace(/^FIGHT_PROP_/, "");
+  return {
+    label,
+    value: formatNumber(numericValue) + (meta?.percent ? "%" : ""),
+  };
+}
+
+const hk4eSlotLabels: Record<string, string> = {
+  EQUIP_BRACER: "生之花",
+  EQUIP_NECKLACE: "死之羽",
+  EQUIP_SHOES: "时之沙",
+  EQUIP_RING: "空之杯",
+  EQUIP_DRESS: "理之冠",
+};
+
+const hkrpgSlotLabels: Record<number, string> = {
+  1: "头部",
+  2: "手部",
+  3: "躯干",
+  4: "脚部",
+  5: "位面球",
+  6: "连结绳",
+};
+
+function affixStat(value: unknown): RosterStat | undefined {
+  const affix = record(value);
+  const label = text(affix?.name);
+  const display = text(affix?.display);
+  return label && display ? { label, value: display } : undefined;
 }
 
 function optional<T extends object, K extends string, V>(
@@ -92,6 +160,7 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
 
   let weapon: RosterWeapon | undefined;
   const itemLevels: number[] = [];
+  const artifacts: RosterArtifact[] = [];
   for (const entry of list(avatar.equipList)) {
     const equip = record(entry);
     if (!equip) continue;
@@ -107,20 +176,48 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
         : [];
       const refinement = affixValues.length ? Math.max(...affixValues) + 1 : 1;
       const weaponLevel = clamp(integer(weaponData?.level, 1), 1, 90);
-      weapon = optional(
-        {
-          name: item?.name ?? `#${itemId}`,
-          level: weaponLevel,
-          refinement: clamp(refinement, 1, 5),
-          maxLevel: 90,
-        },
-        "rarity",
-        item?.rank ? integer(item.rank, 0) || undefined : undefined
-      );
+      const stats = list(flat?.weaponStats)
+        .map(stat => {
+          const entry = record(stat);
+          return hk4eStat(entry?.appendPropId, entry?.statValue);
+        })
+        .filter((stat): stat is RosterStat => Boolean(stat));
+      const rarityValue =
+        numeric(flat?.rankLevel) ??
+        (item?.rank ? numeric(item.rank) : undefined);
+      weapon = {
+        name: item?.name ?? `#${itemId}`,
+        level: weaponLevel,
+        refinement: clamp(refinement, 1, 5),
+        maxLevel: 90,
+        ...(rarityValue === undefined
+          ? {}
+          : { rarity: Math.trunc(rarityValue) }),
+        ...(stats.length ? { stats } : {}),
+      };
     } else if (type === "ITEM_RELIQUARY") {
       const reliquary = record(equip.reliquary);
-      const reliquaryLevel = integer(reliquary?.level, 0);
-      itemLevels.push(clamp(reliquaryLevel - 1, 0, 20));
+      const reliquaryLevel = clamp(integer(reliquary?.level, 0) - 1, 0, 20);
+      const mainRaw = record(flat?.reliquaryMainstat);
+      const mainStat = hk4eStat(mainRaw?.mainPropId, mainRaw?.statValue);
+      const subStats = list(flat?.reliquarySubstats)
+        .map(stat => {
+          const entry = record(stat);
+          return hk4eStat(entry?.appendPropId, entry?.statValue);
+        })
+        .filter((stat): stat is RosterStat => Boolean(stat));
+      const rarityValue = numeric(flat?.rankLevel);
+      artifacts.push({
+        slot: hk4eSlotLabels[text(flat?.equipType) ?? ""],
+        level: reliquaryLevel,
+        maxLevel: 20,
+        ...(rarityValue === undefined
+          ? {}
+          : { rarity: Math.trunc(rarityValue) }),
+        ...(mainStat ? { mainStat } : {}),
+        ...(subStats.length ? { subStats } : {}),
+      });
+      itemLevels.push(reliquaryLevel);
     }
   }
 
@@ -136,8 +233,13 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
     constellationMax: 6,
     weapon,
     skills: skillLevels,
+    skillDetails: skillLevels.map(skillLevel => ({
+      level: skillLevel,
+      maxLevel: 10,
+    })),
     itemLevels,
     itemMax: 20,
+    artifacts,
   };
   return scored(base, {
     level,
@@ -202,6 +304,14 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
   let weapon: RosterWeapon | undefined;
   if (lightCone) {
     const weaponRarity = numeric(lightCone.rarity);
+    const stats = [...list(lightCone.attributes), ...list(lightCone.properties)]
+      .map(entry => {
+        const stat = record(entry);
+        const label = text(stat?.name);
+        const display = text(stat?.display);
+        return label && display ? { label, value: display } : undefined;
+      })
+      .filter((stat): stat is RosterStat => Boolean(stat));
     weapon = {
       name: text(lightCone.name) ?? `#${slug}`,
       level: clamp(integer(lightCone.level, 1), 1, 80),
@@ -210,6 +320,7 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
       ...(weaponRarity === undefined
         ? {}
         : { rarity: Math.trunc(weaponRarity) }),
+      ...(stats.length ? { stats } : {}),
     };
   }
 
@@ -217,27 +328,58 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
     .map(record)
     .filter((skill): skill is UnknownRecord => Boolean(skill));
   const preferredTypes = ["Normal", "BPSkill", "Ultra", "Talent"];
-  const skillLevels: number[] = preferredTypes
-    .map(type => entries.find(skill => text(skill.type) === type))
-    .filter((skill): skill is UnknownRecord => Boolean(skill))
-    .map(skill => integer(skill.level, 0))
-    .filter(levelValue => levelValue > 0);
-  if (skillLevels.length === 0) {
-    const fallbackLevels: number[] = [];
+  const selectedSkills: UnknownRecord[] = [];
+  for (const type of preferredTypes) {
+    const found = entries.find(skill => text(skill.type) === type);
+    if (found) selectedSkills.push(found);
+  }
+  let skillEntries = selectedSkills
+    .map(skill => ({ record: skill, level: integer(skill.level, 0) }))
+    .filter(entry => entry.level > 0);
+  if (skillEntries.length === 0) {
+    const fallback: { record: UnknownRecord; level: number }[] = [];
     for (const skill of entries) {
       const type = text(skill.type);
       if (type === "Maze" || type === "MazeNormal") continue;
       const levelValue = integer(skill.level, 0);
-      if (levelValue > 0) fallbackLevels.push(levelValue);
-      if (fallbackLevels.length >= 4) break;
+      if (levelValue > 0) fallback.push({ record: skill, level: levelValue });
+      if (fallback.length >= 4) break;
     }
-    skillLevels.push(...fallbackLevels);
+    skillEntries = fallback;
   }
+  const skillLevels = skillEntries.map(entry => entry.level);
+  const skillDetails: RosterSkill[] = skillEntries.map(entry => {
+    const maxLevel = numeric(entry.record.max_level);
+    return {
+      name: text(entry.record.name),
+      kind: text(entry.record.type_text),
+      level: entry.level,
+      ...(maxLevel === undefined ? {} : { maxLevel: Math.trunc(maxLevel) }),
+    };
+  });
 
   const items = list(character.relics)
     .map(record)
     .filter((item): item is UnknownRecord => Boolean(item));
-  const itemLevels = items.map(item => clamp(integer(item.level, 0), 0, 15));
+  const artifacts: RosterArtifact[] = items.map(item => {
+    const rarity = numeric(item.rarity);
+    const mainStat = affixStat(item.main_affix);
+    const subStats = list(item.sub_affix)
+      .map(affixStat)
+      .filter((stat): stat is RosterStat => Boolean(stat));
+    const slotType = integer(item.type, 0);
+    return {
+      slot: hkrpgSlotLabels[slotType],
+      name: text(item.name),
+      setName: text(item.set_name),
+      level: clamp(integer(item.level, 0), 0, 15),
+      maxLevel: 15,
+      ...(rarity === undefined ? {} : { rarity: Math.trunc(rarity) }),
+      ...(mainStat ? { mainStat } : {}),
+      ...(subStats.length ? { subStats } : {}),
+    };
+  });
+  const itemLevels = artifacts.map(artifact => artifact.level);
   const setNames = list(character.relic_sets)
     .map(record)
     .map(item => item && text(item.name))
@@ -260,8 +402,10 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
     constellationMax: 6,
     weapon,
     skills: skillLevels.slice(0, 4),
+    skillDetails,
     itemLevels,
     itemMax: 15,
+    artifacts,
     ...(uniqueSets.length
       ? { itemSet: uniqueSets.slice(0, 2).join(" · ") }
       : {}),
@@ -317,6 +461,19 @@ function napRarityLabel(rarity: number | undefined) {
   return undefined;
 }
 
+function napPropertyStat(value: unknown): RosterStat | undefined {
+  const raw = record(value);
+  const id = String(integer(raw?.PropertyId, 0));
+  const meta = napProperties[id];
+  const propertyValue = numeric(raw?.PropertyValue);
+  if (!meta || propertyValue === undefined) return undefined;
+  const displayValue = meta.percent ? propertyValue / 100 : propertyValue;
+  return {
+    label: meta.name,
+    value: `${formatNumber(displayValue)}${meta.percent ? "%" : ""}`,
+  };
+}
+
 function parseNapCharacter(value: unknown): RosterCharacter | undefined {
   const agent = record(value);
   if (!agent) return undefined;
@@ -344,10 +501,30 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
     }
   }
 
-  const discs = list(agent.EquippedList)
-    .map(entry => record(record(entry)?.Equipment))
-    .filter((disc): disc is UnknownRecord => Boolean(disc));
-  const itemLevels = discs.map(disc => clamp(integer(disc.Level, 0), 0, 15));
+  const artifacts: RosterArtifact[] = list(agent.EquippedList)
+    .map((entry, index): RosterArtifact | undefined => {
+      const equipped = record(entry);
+      const disc = record(equipped?.Equipment);
+      if (!disc) return undefined;
+      const discId = integer(disc.Id, 0);
+      const discMeta = discId > 0 ? napDiscs[String(discId)] : undefined;
+      const mainStat = napPropertyStat(list(disc.MainPropertyList)[0]);
+      const subStats = list(disc.RandomPropertyList)
+        .map(napPropertyStat)
+        .filter((stat): stat is RosterStat => Boolean(stat));
+      const slotNumber = integer(equipped?.Slot, 0) || index + 1;
+      return {
+        slot: `驱动盘 ${slotNumber}`,
+        ...(discMeta ? { setName: discMeta.setName } : {}),
+        level: clamp(integer(disc.Level, 0), 0, 15),
+        maxLevel: 15,
+        ...(discMeta ? { rarity: discMeta.rarity } : {}),
+        ...(mainStat ? { mainStat } : {}),
+        ...(subStats.length ? { subStats } : {}),
+      };
+    })
+    .filter((artifact): artifact is RosterArtifact => Boolean(artifact));
+  const itemLevels = artifacts.map(artifact => artifact.level);
 
   const skillEntries = list(agent.SkillLevelList)
     .map(entry => record(entry))
@@ -382,8 +559,13 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
     constellationMax: 6,
     weapon,
     skills: skillLevels,
+    skillDetails: skillLevels.map(skillLevel => ({
+      level: skillLevel,
+      maxLevel: 12,
+    })),
     itemLevels,
     itemMax: 15,
+    artifacts,
   };
   return scored(base, {
     level,
