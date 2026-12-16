@@ -236,7 +236,7 @@ export function PullDashboard(props: {
           : props.row.item?.icon,
       icon =>
         currentGame() === "hkrpg"
-          ? readCachedHkrpgPortrait(icon)
+          ? readCachedHkrpgPortrait(icon, name(props.row))
           : readCachedHk4ePortrait(icon)
     );
     const icon = () => {
