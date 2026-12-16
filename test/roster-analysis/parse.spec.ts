@@ -6,6 +6,7 @@ import {
   parseRoster,
 } from "../../src/roster-analysis/parse";
 import {
+  calculateArtifactScore,
   calculateScore,
   clamp,
   gradeFor,
@@ -191,6 +192,32 @@ describe("roster scoring", () => {
   });
 });
 
+describe("artifact scoring", () => {
+  it("rewards maxed pieces with useful percent substats", () => {
+    const strong = calculateArtifactScore({
+      level: 20,
+      maxLevel: 20,
+      rarity: 5,
+      mainStat: { label: "暴击率", value: "31.1%" },
+      subStats: [
+        { label: "暴击伤害", value: "14.0%" },
+        { label: "攻击力", value: "5.8%" },
+        { label: "速度", value: "4" },
+      ],
+    });
+    const weak = calculateArtifactScore({
+      level: 8,
+      maxLevel: 20,
+      rarity: 4,
+      mainStat: { label: "防御力", value: "100" },
+      subStats: [{ label: "生命值", value: "209" }],
+    });
+    expect(strong).toBeGreaterThanOrEqual(90);
+    expect(weak).toBeLessThan(60);
+    expect(strong).toBeGreaterThan(weak);
+  });
+});
+
 describe("parseHk4eShowcase", () => {
   it("parses profile, weapon, artifacts and scores a character", () => {
     const result = parseHk4eShowcase(hk4eFixture(), "291714929");
@@ -229,6 +256,7 @@ describe("parseHk4eShowcase", () => {
         { label: "暴击率", value: "10.5%" },
         { label: "元素精通", value: "40" },
       ],
+      score: 95,
     });
     expect(character.itemLevels).toEqual([20, 20, 20, 20, 20]);
     expect(character.score).toBe(84);
@@ -252,6 +280,7 @@ describe("parseHkrpgShowcase", () => {
     expect(result.profile.nickname).toBe("测试玩家");
     const character = result.characters[0];
     expect(character.name).toBe("测试角色");
+    expect(character.icon).toBe("1506");
     expect(character.element).toBe("量子");
     expect(character.specialty).toBe("虚无");
     expect(character.weapon).toMatchObject({
@@ -278,6 +307,7 @@ describe("parseHkrpgShowcase", () => {
       rarity: 5,
       mainStat: { label: "生命值", value: "705" },
       subStats: [{ label: "暴击率", value: "3.2%" }],
+      score: 62,
     });
     expect(character.itemLevels).toHaveLength(6);
     expect(character.itemSet).toBe("测试套装 · 测试散件");
@@ -326,6 +356,7 @@ describe("parseNapShowcase", () => {
         { label: "攻击力", value: "19" },
         { label: "抗暴率", value: "4.8%" },
       ],
+      score: 52,
     });
     expect(character.score).toBe(100);
     expect(character.grade).toBe("graduate");

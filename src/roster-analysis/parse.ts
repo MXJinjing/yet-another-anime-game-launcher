@@ -3,7 +3,13 @@ import {
   type CatalogItem,
 } from "../pull-analysis/hk4e-catalog";
 import { napAgents, napDiscs, napProperties, napWeapons } from "./nap-catalog";
-import { calculateScore, clamp, gradeFor, type ScoreInput } from "./score";
+import {
+  calculateArtifactScore,
+  calculateScore,
+  clamp,
+  gradeFor,
+  type ScoreInput,
+} from "./score";
 import {
   RosterError,
   type RosterArtifact,
@@ -55,6 +61,12 @@ function text(value: unknown) {
 function formatNumber(value: number) {
   const rounded = Math.round(value * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function withArtifactScore(
+  artifact: Omit<RosterArtifact, "score">
+): RosterArtifact {
+  return { ...artifact, score: calculateArtifactScore(artifact) };
 }
 
 const hk4ePropertyMeta: Record<string, { label: string; percent?: boolean }> = {
@@ -207,16 +219,18 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
         })
         .filter((stat): stat is RosterStat => Boolean(stat));
       const rarityValue = numeric(flat?.rankLevel);
-      artifacts.push({
-        slot: hk4eSlotLabels[text(flat?.equipType) ?? ""],
-        level: reliquaryLevel,
-        maxLevel: 20,
-        ...(rarityValue === undefined
-          ? {}
-          : { rarity: Math.trunc(rarityValue) }),
-        ...(mainStat ? { mainStat } : {}),
-        ...(subStats.length ? { subStats } : {}),
-      });
+      artifacts.push(
+        withArtifactScore({
+          slot: hk4eSlotLabels[text(flat?.equipType) ?? ""],
+          level: reliquaryLevel,
+          maxLevel: 20,
+          ...(rarityValue === undefined
+            ? {}
+            : { rarity: Math.trunc(rarityValue) }),
+          ...(mainStat ? { mainStat } : {}),
+          ...(subStats.length ? { subStats } : {}),
+        })
+      );
       itemLevels.push(reliquaryLevel);
     }
   }
@@ -368,7 +382,7 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
       .map(affixStat)
       .filter((stat): stat is RosterStat => Boolean(stat));
     const slotType = integer(item.type, 0);
-    return {
+    return withArtifactScore({
       slot: hkrpgSlotLabels[slotType],
       name: text(item.name),
       setName: text(item.set_name),
@@ -377,7 +391,7 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
       ...(rarity === undefined ? {} : { rarity: Math.trunc(rarity) }),
       ...(mainStat ? { mainStat } : {}),
       ...(subStats.length ? { subStats } : {}),
-    };
+    });
   });
   const itemLevels = artifacts.map(artifact => artifact.level);
   const setNames = list(character.relic_sets)
@@ -389,6 +403,7 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
   const base = {
     id: slug,
     name: text(character.name) ?? `#${slug}`,
+    icon: slug,
     ...(rarityValue === undefined ? {} : { rarity: Math.trunc(rarityValue) }),
     ...(text(record(character.element)?.name)
       ? { element: text(record(character.element)?.name) }
@@ -513,7 +528,7 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
         .map(napPropertyStat)
         .filter((stat): stat is RosterStat => Boolean(stat));
       const slotNumber = integer(equipped?.Slot, 0) || index + 1;
-      return {
+      return withArtifactScore({
         slot: `驱动盘 ${slotNumber}`,
         ...(discMeta ? { setName: discMeta.setName } : {}),
         level: clamp(integer(disc.Level, 0), 0, 15),
@@ -521,7 +536,7 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
         ...(discMeta ? { rarity: discMeta.rarity } : {}),
         ...(mainStat ? { mainStat } : {}),
         ...(subStats.length ? { subStats } : {}),
-      };
+      });
     })
     .filter((artifact): artifact is RosterArtifact => Boolean(artifact));
   const itemLevels = artifacts.map(artifact => artifact.level);

@@ -8,8 +8,9 @@ import {
 } from "solid-js";
 import { AppModal, AppModalButton } from "@src/components/app-modal";
 import { readCachedHk4ePortrait } from "../pull-analysis/hk4e-portrait-cache";
+import { readCachedHkrpgPortrait } from "../pull-analysis/hkrpg-portrait-cache";
 import { readGachaArchive } from "../pull-analysis/local";
-import { clamp } from "./score";
+import { calculateArtifactScore, clamp } from "./score";
 import { getRoster, normalizeRosterUid } from "./service";
 import {
   RosterError,
@@ -344,16 +345,19 @@ function RosterAvatar(props: {
 
   createEffect(() => {
     const icon = props.icon;
-    if (!icon || props.game !== "hk4e") {
+    if (!icon) {
       setPortrait(undefined);
       return;
     }
+    const pending =
+      props.game === "hk4e"
+        ? readCachedHk4ePortrait(icon)
+        : props.game === "hkrpg"
+        ? readCachedHkrpgPortrait(icon)
+        : undefined;
+    setPortrait(undefined);
+    if (!pending) return;
     let alive = true;
-    const pending = readCachedHk4ePortrait(icon);
-    if (!pending) {
-      setPortrait(undefined);
-      return;
-    }
     void pending
       .then(url => {
         if (alive) setPortrait(url);
@@ -668,7 +672,16 @@ function RosterDetail(props: {
                 <article class="roster-artifact">
                   <div class="roster-artifact-head">
                     <strong>{artifact.slot ?? t("装备", "Gear")}</strong>
-                    <span>{artifactLevel(artifact.level)}</span>
+                    <span class="roster-artifact-head-meta">
+                      <span>{artifactLevel(artifact.level)}</span>
+                      <span
+                        class="roster-artifact-score"
+                        title={t("单件评分", "Piece score")}
+                      >
+                        {t("评分", "Score")}{" "}
+                        {artifact.score ?? calculateArtifactScore(artifact)}
+                      </span>
+                    </span>
                   </div>
                   <Show when={artifact.setName}>
                     <p class="roster-artifact-set">{artifact.setName}</p>

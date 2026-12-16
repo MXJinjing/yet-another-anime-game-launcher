@@ -26,6 +26,7 @@ export type RosterArtifact = {
   rarity?: number;
   mainStat?: RosterStat;
   subStats?: RosterStat[];
+  score?: number;
 };
 
 export type RosterSkill = {

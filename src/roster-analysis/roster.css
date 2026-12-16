@@ -614,3 +614,30 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.roster-artifact-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.roster-artifact-head .roster-artifact-score {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--miyo-accent);
+  color: var(--miyo-accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.roster-artifact-head-meta > span:not(.roster-artifact-score) {
+  color: var(--miyo-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
