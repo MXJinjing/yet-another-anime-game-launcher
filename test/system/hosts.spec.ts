@@ -32,6 +32,24 @@ describe("ensureHosts", () => {
     }
   });
 
+  it("strips a leftover section when the persistent host list is empty", async () => {
+    const hosts = [
+      "127.0.0.1 localhost\n",
+      "# Added by Yaaglm\n",
+      "# Warning: any content in this section will be overwritten\n",
+      "0.0.0.0 example.com\n",
+      "::1 example.com\n",
+      "# End of section\n",
+    ].join("");
+    readFile.mockResolvedValue(hosts);
+
+    const { ensureHosts } = await import("@system/hosts");
+    await ensureHosts([]);
+
+    expect(ensurePrivilegedHosts).not.toHaveBeenCalled();
+    expect(legacyEnsureHosts).not.toHaveBeenCalled();
+  });
+
   it("does not refresh an unchanged persistent section", async () => {
     const hosts = [
       "127.0.0.1 localhost\n",

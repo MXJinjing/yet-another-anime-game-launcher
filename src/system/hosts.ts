@@ -57,7 +57,7 @@ export async function reconcileStartupHosts(hosts: [string, string][]) {
     let end = yaaglmStart;
     while (end < next.length && next[end] !== SECTION_END) end++;
     const existing = next.slice(yaaglmStart, end + 1);
-    const expected = expectedSection(hosts);
+    const expected = hosts.length === 0 ? [] : expectedSection(hosts);
     if (existing.join("\n") === expected.join("\n")) {
       next = withoutYaagl;
     } else {
@@ -84,6 +84,9 @@ export async function ensureHosts(hosts: [string, string][]) {
     const content = await readFile("/etc/hosts");
     const original = splitLines(content);
     await reconcileStartupHosts(hosts);
+    // An empty rule set means the launcher keeps no block of its own at all;
+    // reconcile above is what strips a section left by an earlier build.
+    if (hosts.length === 0) return;
     const reconciled = splitLines(await readFile("/etc/hosts"));
     if (
       hasExpectedSection(reconciled, hosts) &&
