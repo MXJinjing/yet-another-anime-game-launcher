@@ -46,7 +46,7 @@ const RECORD_APP_VERSION = "2.95.1";
 const RECORD_TOOL_VERSION = "v5.0.1-ys";
 const SIGN_APP_VERSION = "2.70.1";
 // nikolai1997/paimon-toolbox signs the record APIs as a macOS BBS client.
-const GA_BUILD = "v40-20261216";
+const GA_BUILD = "v41-20261216";
 const CN_BBS_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) miHoYoBBS/2.95.1";
 const USER_AGENT =

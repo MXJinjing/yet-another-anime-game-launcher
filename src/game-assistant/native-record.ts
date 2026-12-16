@@ -16,14 +16,9 @@ export const transportState: { value: "helper" | "unavailable" } = {
   value: "unavailable",
 };
 
-/** True on macOS, where the packaged helper can run URLSession. */
+/** True when the packaged helper is present (macOS-only sidecar). */
 export async function nativeRecordAvailable(): Promise<boolean> {
-  try {
-    const os = await Neutralino.os.getEnv("OS");
-    return os === "Darwin";
-  } catch {
-    return false;
-  }
+  return (await recordHelperBinary()) !== null;
 }
 
 /** True when the optional WKWebView captcha helper is packaged. */
