@@ -24,11 +24,16 @@ private struct HttpSpec: Decodable {
 }
 
 private func fail(_ message: String, code: Int32) -> Int32 {
-    FileHandle.standardError.write(Data((message + "\n").utf8))
+    // Neutralino serialises child stderr chunks as JSON; keep them ASCII so a
+    // multibyte character split across pipe reads can never crash the launcher.
+    let ascii = message.unicodeScalars.map { scalar -> String in
+        scalar.isASCII ? String(scalar) : "?"
+    }.joined()
+    FileHandle.standardError.write(Data((ascii + "\n").utf8))
     return code
 }
 
-private func runHttp(input: String) -> Int32 {
+private func runHttp(input: String, base64Output: Bool) -> Int32 {
     let data: Data
     if input == "-" {
         // The launcher pipes the request over stdin so no Cookie-bearing
@@ -70,7 +75,13 @@ private func runHttp(input: String) -> Int32 {
     if let failure {
         return fail("\(failure)", code: 3)
     }
-    FileHandle.standardOutput.write(payload)
+    if base64Output {
+        // Neutralino's spawned-process stdout events crash on a multibyte
+        // UTF-8 character split across chunks, so hand back ASCII base64.
+        FileHandle.standardOutput.write(Data(payload.base64EncodedString().utf8))
+    } else {
+        FileHandle.standardOutput.write(payload)
+    }
     return 0
 }
 
@@ -277,9 +288,9 @@ private final class CaptchaController: NSObject, NSApplicationDelegate, WKScript
 
 let arguments = CommandLine.arguments
 
-if arguments.count >= 2, arguments[1] == "--http" {
+if arguments.count >= 2, arguments[1] == "--http" || arguments[1] == "--http-b64" {
     let target = arguments.count >= 3 ? arguments[2] : "-"
-    exit(runHttp(input: target))
+    exit(runHttp(input: target, base64Output: arguments[1] == "--http-b64"))
 }
 
 if arguments.count >= 4, arguments[1] == "--keychain-get" {
@@ -303,4 +314,4 @@ if arguments.count >= 4, arguments[1] == "--captcha" {
     exit(0)
 }
 
-exit(fail("usage: yaaglm-record --http [-] | --keychain-get <service> <account> | --keychain-set <service> <account> | --keychain-delete <service> <account> | --captcha <gt> <challenge>", code: 1))
+exit(fail("usage: yaaglm-record --http [-] | --http-b64 [-] | --keychain-get <service> <account> | --keychain-set <service> <account> | --keychain-delete <service> <account> | --captcha <gt> <challenge>", code: 1))

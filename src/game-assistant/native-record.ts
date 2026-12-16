@@ -26,9 +26,15 @@ export async function nativeCaptchaAvailable(): Promise<boolean> {
   return (await recordHelperBinary()) !== null;
 }
 
+function decodeBase64Utf8(value: string): string {
+  const binary = atob(value.trim());
+  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
 export const nativeHttp: HttpClient = async (request: HttpRequest) => {
   const result = await runRecordHelper(
-    ["--http", "-"],
+    ["--http-b64", "-"],
     JSON.stringify({
       method: request.method,
       url: request.url,
@@ -42,7 +48,7 @@ export const nativeHttp: HttpClient = async (request: HttpRequest) => {
     throw new Error(reason || `原生请求失败（${result.exitCode}）`);
   }
   transportState.value = "helper";
-  return String(result.stdOut ?? "");
+  return decodeBase64Utf8(String(result.stdOut ?? ""));
 };
 
 export type NativeCaptchaResult = {
