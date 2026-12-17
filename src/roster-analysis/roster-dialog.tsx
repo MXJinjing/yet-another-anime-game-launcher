@@ -57,11 +57,14 @@ export function RosterDialog(props: {
   const [privacyOpen, setPrivacyOpen] = createSignal(false);
   const [uidInput, setUidInput] = createSignal("");
   const [selectedUid, setSelectedUid] = createSignal("");
+  const [customUid, setCustomUid] = createSignal(false);
   const [result, setResult] = createSignal<RosterResult>();
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<RosterErrorCode>();
   const [selectedCharacterId, setSelectedCharacterId] = createSignal<string>();
   let requestId = 0;
+  let uidInputElement: HTMLInputElement | undefined;
+  const customUidOption = "__custom__";
 
   const panelTheme = () => ({
     "--miyo-accent": props.accent,
@@ -163,6 +166,7 @@ export function RosterDialog(props: {
       setSelectedCharacterId(undefined);
       setResult(undefined);
     }
+    setCustomUid(!accounts().includes(normalized));
     setUidInput(normalized);
     setSelectedUid(normalized);
     void load(normalized, force);
@@ -173,12 +177,29 @@ export function RosterDialog(props: {
     if (error() === "invalid-uid") setError(undefined);
   }
 
+  function chooseUidOption(value: string) {
+    if (value !== customUidOption) {
+      setCustomUid(false);
+      updateUid(value);
+      queryUid(value);
+      return;
+    }
+    setCustomUid(true);
+    updateUid("");
+    setSelectedUid("");
+    setSelectedCharacterId(undefined);
+    setResult(undefined);
+    setError(undefined);
+    queueMicrotask(() => uidInputElement?.focus());
+  }
+
   function acceptPrivacy() {
     setConsent(true);
     setPrivacyOpen(false);
     void writeRosterConsent().catch(() => undefined);
     const normalized = normalizeRosterUid(uidInput());
     if (normalized) {
+      setCustomUid(!accounts().includes(normalized));
       setUidInput(normalized);
       setSelectedUid(normalized);
       void load(normalized);
@@ -195,6 +216,7 @@ export function RosterDialog(props: {
         setError(undefined);
         setSelectedUid("");
         setUidInput("");
+        setCustomUid(false);
         setSelectedCharacterId(undefined);
         setAccounts([]);
         setArchiveLoaded(false);
@@ -231,6 +253,7 @@ export function RosterDialog(props: {
           const defaultUid = uids[0] ?? "";
           setAccounts(uids);
           setUidInput(defaultUid);
+          setCustomUid(!defaultUid);
           setConsent(allowed);
           setArchiveLoaded(true);
           setConsentLoaded(true);
@@ -282,53 +305,61 @@ export function RosterDialog(props: {
             </Show>
           </div>
           <div class="roster-actions">
-            <div class="roster-uid-field">
-              <input
-                class="roster-uid-input"
-                type="text"
-                inputMode="numeric"
-                autocomplete="off"
-                spellcheck={false}
-                maxLength={12}
-                aria-label={t("UID", "UID")}
-                placeholder={t("输入 9-10 位 UID", "9-10 digit UID")}
-                value={uidInput()}
-                onInput={event => updateUid(event.currentTarget.value)}
-                onKeyDown={event => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    queryUid();
-                  }
-                }}
-              />
-              <button
-                class="roster-query"
-                type="button"
-                disabled={loading() || !uidInput().trim()}
-                onClick={() => queryUid()}
-              >
-                {t("查询", "Check")}
-              </button>
-            </div>
-            <Show when={accounts().length > 1}>
+            <Show when={accounts().length > 0}>
               <select
                 class="roster-uid-select"
-                aria-label={t("抽卡记录 UID", "Pull history UID")}
-                value={accounts().includes(uidInput()) ? uidInput() : ""}
-                onChange={event => {
-                  const uid = event.currentTarget.value;
-                  if (!uid) return;
-                  updateUid(uid);
-                  queryUid(uid);
-                }}
+                aria-label={t("选择 UID", "Choose UID")}
+                value={
+                  customUid()
+                    ? customUidOption
+                    : accounts().includes(uidInput())
+                    ? uidInput()
+                    : accounts().includes(selectedUid())
+                    ? selectedUid()
+                    : accounts()[0]
+                }
+                onChange={event => chooseUidOption(event.currentTarget.value)}
               >
-                <option value="" disabled>
-                  {t("抽卡记录 UID", "Pull UID")}
-                </option>
                 <For each={accounts()}>
                   {uid => <option value={uid}>{uid}</option>}
                 </For>
+                <option value={customUidOption}>
+                  {t("输入其他 UID…", "Enter another UID…")}
+                </option>
               </select>
+            </Show>
+            <Show when={customUid() || accounts().length === 0}>
+              <div class="roster-uid-field">
+                <input
+                  ref={element => {
+                    uidInputElement = element;
+                  }}
+                  class="roster-uid-input"
+                  type="text"
+                  inputMode="numeric"
+                  autocomplete="off"
+                  spellcheck={false}
+                  maxLength={12}
+                  aria-label={t("UID", "UID")}
+                  placeholder={t("输入 9-10 位 UID", "9-10 digit UID")}
+                  value={uidInput()}
+                  onInput={event => updateUid(event.currentTarget.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      queryUid();
+                    }
+                  }}
+                />
+                <button
+                  class="roster-query"
+                  type="button"
+                  disabled={loading() || !uidInput().trim()}
+                  onClick={() => queryUid()}
+                >
+                  {t("查询", "Check")}
+                </button>
+              </div>
             </Show>
             <Show when={selectedUid() && consent() && !privacyOpen()}>
               <button
