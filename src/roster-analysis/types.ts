@@ -77,11 +77,23 @@ export type RosterSuggestion = {
     | "skill-level"
     | "artifact-level"
     | "main-stat"
+    | "artifact-replace"
     | "substat"
     | "set";
   severity: "high" | "medium" | "low";
   amount?: number;
   target?: string;
+  artifactName?: string;
+  currentScore?: number;
+  mainStats?: RosterStatKey[];
+  stats?: RosterStatKey[];
+  skillName?: string;
+};
+
+export type RosterMainStatTarget = {
+  slotKey: RosterArtifactSlotKey;
+  slotNumber?: number;
+  stats: RosterStatKey[];
 };
 
 export type RosterBuildEvaluation = {
@@ -92,6 +104,8 @@ export type RosterBuildEvaluation = {
   setScore: number;
   effectiveRolls: number;
   pieceCount: number;
+  targetStats: RosterStatKey[];
+  targetMainStats: RosterMainStatTarget[];
   suggestions: RosterSuggestion[];
 };
 

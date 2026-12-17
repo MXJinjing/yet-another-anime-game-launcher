@@ -1282,18 +1282,48 @@ img.roster-item-icon {
   font-size: 11px;
 }
 
-.roster-suggestion-list {
+.roster-build-targets {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  margin-bottom: 8px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--miyo-line) 26%, transparent);
+}
+
+.roster-build-target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.roster-build-target > span {
+  color: var(--miyo-muted);
+  font-size: 10px;
+}
+
+.roster-build-target strong {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.roster-suggestion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
+  counter-reset: roster-suggestion;
   list-style: none;
 }
 
 .roster-suggestion-list li {
   position: relative;
-  padding-left: 12px;
+  padding-left: 23px;
   color: var(--miyo-text);
   font-size: 11px;
   line-height: 1.45;
@@ -1301,13 +1331,19 @@ img.roster-item-icon {
 
 .roster-suggestion-list li::before {
   position: absolute;
-  top: 0.5em;
+  top: 1px;
   left: 0;
-  width: 5px;
-  height: 5px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--miyo-muted);
-  content: "";
+  color: #fff;
+  content: counter(roster-suggestion);
+  counter-increment: roster-suggestion;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
 }
 
 .roster-suggestion-list li[data-severity="high"]::before {

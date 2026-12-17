@@ -6,6 +6,7 @@ import type {
   RosterCharacter,
   RosterGame,
   RosterGrade,
+  RosterMainStatTarget,
   RosterSetBonus,
   RosterStat,
   RosterStatKey,
@@ -784,92 +785,262 @@ function scoreSets(
   return base;
 }
 
+function validSubstatKeys(game: RosterGame): Set<RosterStatKey> {
+  if (game === "hk4e") {
+    return new Set([
+      "critRate",
+      "critDmg",
+      "atkPercent",
+      "atk",
+      "hpPercent",
+      "hp",
+      "defPercent",
+      "def",
+      "energyRecharge",
+      "elementalMastery",
+    ]);
+  }
+  if (game === "hkrpg") {
+    return new Set([
+      "critRate",
+      "critDmg",
+      "atkPercent",
+      "atk",
+      "hpPercent",
+      "hp",
+      "defPercent",
+      "def",
+      "speed",
+      "breakEffect",
+      "effectHit",
+      "effectRes",
+    ]);
+  }
+  return new Set([
+    "critRate",
+    "critDmg",
+    "atkPercent",
+    "atk",
+    "hpPercent",
+    "hp",
+    "defPercent",
+    "def",
+    "anomalyProficiency",
+    "anomalyMastery",
+    "impact",
+    "penRatio",
+  ]);
+}
+
+function targetSubstats(
+  game: RosterGame,
+  profile: RosterBuildProfile
+): RosterStatKey[] {
+  const allowed = validSubstatKeys(game);
+  return (Object.entries(profile.weights) as [RosterStatKey, number][])
+    .filter(([key, weight]) => allowed.has(key) && weight >= 0.5)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([key]) => key);
+}
+
+function buildTargetMainStats(
+  artifacts: RosterArtifact[],
+  game: RosterGame,
+  profile: RosterBuildProfile
+): RosterMainStatTarget[] {
+  const targets: RosterMainStatTarget[] = [];
+  const seen = new Set<string>();
+  for (const artifact of artifacts) {
+    const preferences = mainPreferences(game, profile.role, artifact);
+    if (!artifact.slotKey || !preferences.length) continue;
+    const key = `${artifact.slotKey}:${artifact.slotNumber ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({
+      slotKey: artifact.slotKey,
+      ...(artifact.slotNumber !== undefined
+        ? { slotNumber: artifact.slotNumber }
+        : {}),
+      stats: preferences.slice(0, 2),
+    });
+  }
+  return targets;
+}
+
+function artifactDisplayName(artifact: RosterArtifact) {
+  const name = artifact.name?.trim() || artifact.setName?.trim();
+  return name || undefined;
+}
+
 function buildSuggestions(
   character: Omit<RosterCharacter, "score" | "grade" | "build">,
   artifacts: RosterArtifact[],
-  build: Omit<RosterBuildEvaluation, "suggestions">
+  build: Omit<
+    RosterBuildEvaluation,
+    "targetStats" | "targetMainStats" | "suggestions"
+  >,
+  game: RosterGame,
+  profile: RosterBuildProfile
 ) {
-  const suggestions: RosterSuggestion[] = [];
+  const ranked: Array<{ suggestion: RosterSuggestion; priority: number }> = [];
+  const push = (suggestion: RosterSuggestion, priority: number) => {
+    ranked.push({ suggestion, priority });
+  };
   const levelGap = Math.max(0, character.maxLevel - character.level);
   if (levelGap > 0) {
-    suggestions.push({
-      code: "level",
-      severity: levelGap >= 20 ? "high" : "medium",
-      amount: levelGap,
-    });
+    push(
+      {
+        code: "level",
+        severity: levelGap >= 20 ? "high" : "medium",
+        amount: levelGap,
+      },
+      96 + Math.min(levelGap, 20)
+    );
   }
   const weapon = character.weapon;
   if (weapon) {
     const gap = Math.max(0, weapon.maxLevel - weapon.level);
     if (gap > 0) {
-      suggestions.push({
-        code: "weapon-level",
-        severity: gap >= 20 ? "high" : "medium",
-        amount: gap,
-      });
+      push(
+        {
+          code: "weapon-level",
+          severity: gap >= 20 ? "high" : "medium",
+          amount: gap,
+        },
+        102 + Math.min(gap, 20)
+      );
     }
     if (weapon.refinement >= 2 && weapon.refinement < 5) {
-      suggestions.push({
-        code: "weapon-refine",
-        severity: "low",
-        amount: 5 - weapon.refinement,
-      });
+      push(
+        {
+          code: "weapon-refine",
+          severity: "low",
+          amount: 5 - weapon.refinement,
+        },
+        40
+      );
     }
   }
   const lowSkill = character.skills
     .filter(level => level > 0 && level < 10)
     .sort((a, b) => a - b)[0];
   if (lowSkill !== undefined) {
-    suggestions.push({
-      code: "skill-level",
-      severity: lowSkill <= 6 ? "high" : "medium",
-      amount: 10 - lowSkill,
-    });
+    const lowSkillIndex = character.skills.findIndex(
+      level => level === lowSkill
+    );
+    const skillName =
+      lowSkillIndex >= 0
+        ? character.skillDetails?.[lowSkillIndex]?.name?.trim()
+        : undefined;
+    const high = lowSkill <= 6;
+    push(
+      {
+        code: "skill-level",
+        severity: high ? "high" : "medium",
+        amount: 10 - lowSkill,
+        ...(skillName ? { skillName } : {}),
+      },
+      high ? 94 : 84
+    );
   }
   if (artifacts.length) {
+    const targetStats = targetSubstats(game, profile);
     const levelGapTotal = artifacts.reduce(
       (sum, artifact) => sum + Math.max(0, artifact.maxLevel - artifact.level),
       0
     );
     if (levelGapTotal > 0) {
-      suggestions.push({
-        code: "artifact-level",
-        severity: "medium",
-        amount: levelGapTotal,
-      });
+      push(
+        {
+          code: "artifact-level",
+          severity: "medium",
+          amount: levelGapTotal,
+        },
+        78 + Math.min(10, Math.floor(levelGapTotal / 4))
+      );
     }
-    const weakMain = artifacts.filter(
-      artifact => (artifact.mainStatScore ?? 100) < 65
-    );
-    if (weakMain.length) {
-      suggestions.push({
-        code: "main-stat",
-        severity: "medium",
-        amount: weakMain.length,
-        target: weakMain[0].slotKey,
-      });
+    const weakMain = artifacts
+      .filter(artifact => (artifact.mainStatScore ?? 100) < 65)
+      .sort((a, b) => (a.mainStatScore ?? 0) - (b.mainStatScore ?? 0));
+    const weakMainSet = new Set(weakMain);
+    for (const artifact of weakMain) {
+      const score = Math.round(artifact.mainStatScore ?? 0);
+      const mainStats = mainPreferences(game, profile.role, artifact).slice(
+        0,
+        2
+      );
+      const name = artifactDisplayName(artifact);
+      const high = score < 40;
+      push(
+        {
+          code: "main-stat",
+          severity: high ? "high" : "medium",
+          target: artifact.slotKey ?? artifact.slot ?? "装备",
+          ...(name ? { artifactName: name } : {}),
+          currentScore: score,
+          ...(mainStats.length ? { mainStats } : {}),
+        },
+        80 + Math.min(6, Math.floor((65 - score) / 5)) + (high ? 4 : 0)
+      );
+    }
+    const weakSubstats = artifacts
+      .filter(
+        artifact =>
+          !weakMainSet.has(artifact) &&
+          (artifact.subStats?.length ?? 0) > 0 &&
+          (artifact.substatScore ?? 100) < 38
+      )
+      .sort((a, b) => (a.substatScore ?? 0) - (b.substatScore ?? 0))
+      .slice(0, 2);
+    for (const artifact of weakSubstats) {
+      const score = Math.round(artifact.substatScore ?? 0);
+      const name = artifactDisplayName(artifact);
+      push(
+        {
+          code: "artifact-replace",
+          severity: score < 22 ? "high" : "medium",
+          target: artifact.slotKey ?? artifact.slot ?? "装备",
+          ...(name ? { artifactName: name } : {}),
+          currentScore: score,
+          ...(targetStats.length ? { stats: targetStats } : {}),
+        },
+        68 + (score < 22 ? 4 : 0) + Math.min(4, Math.floor((38 - score) / 8))
+      );
     }
     if (build.substatScore < 45) {
-      suggestions.push({
-        code: "substat",
-        severity: build.substatScore < 30 ? "high" : "medium",
-      });
+      push(
+        {
+          code: "substat",
+          severity: build.substatScore < 30 ? "high" : "medium",
+          currentScore: build.substatScore,
+          ...(targetStats.length ? { stats: targetStats } : {}),
+        },
+        50 + (build.substatScore < 30 ? 4 : 0)
+      );
     }
     if (build.setScore < 60) {
-      suggestions.push({
-        code: "set",
-        severity: build.setScore < 45 ? "medium" : "low",
-      });
+      push(
+        {
+          code: "set",
+          severity: build.setScore < 45 ? "medium" : "low",
+          currentScore: build.setScore,
+        },
+        58 + (build.setScore < 45 ? 4 : 0)
+      );
     }
   }
-  const order = { high: 0, medium: 1, low: 2 };
-  return suggestions
+  const severityOrder = { high: 2, medium: 1, low: 0 };
+  return ranked
     .sort(
       (a, b) =>
-        order[a.severity] - order[b.severity] ||
-        (b.amount ?? 0) - (a.amount ?? 0)
+        b.priority - a.priority ||
+        severityOrder[b.suggestion.severity] -
+          severityOrder[a.suggestion.severity] ||
+        (b.suggestion.amount ?? 0) - (a.suggestion.amount ?? 0)
     )
-    .slice(0, 5);
+    .slice(0, 7)
+    .map(entry => entry.suggestion);
 }
 
 export function finalizeRosterCharacter(
@@ -903,6 +1074,8 @@ export function finalizeRosterCharacter(
   const gearScore = pieceCount
     ? Math.round(clamp(pieceAverage * 0.75 + setScore * 0.25, 0, 100))
     : 0;
+  const targetStats = targetSubstats(game, profile);
+  const targetMainStats = buildTargetMainStats(artifacts, game, profile);
   const baseBuild = {
     role: profile.role,
     gearScore,
@@ -911,11 +1084,15 @@ export function finalizeRosterCharacter(
     setScore,
     effectiveRolls,
     pieceCount,
+    targetStats,
+    targetMainStats,
   };
   const suggestions = buildSuggestions(
     { ...character, artifacts },
     artifacts,
-    baseBuild
+    baseBuild,
+    game,
+    profile
   );
   const build: RosterBuildEvaluation = { ...baseBuild, suggestions };
   const score = calculateScore({

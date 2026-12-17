@@ -42,7 +42,9 @@ import {
   type RosterCharacter,
   type RosterErrorCode,
   type RosterGame,
+  type RosterMainStatTarget,
   type RosterResult,
+  type RosterStatKey,
   type RosterSuggestion,
 } from "./types";
 import "./roster.css";
@@ -820,6 +822,51 @@ function slotKeyLabel(slotKey: string | undefined, chinese: boolean) {
   return pair ? pair[chinese ? 0 : 1] : slotKey;
 }
 
+function statKeyLabel(
+  key: RosterStatKey | string | undefined,
+  chinese: boolean
+) {
+  if (!key) return chinese ? "有效词条" : "effective stats";
+  const labels: Record<string, [string, string]> = {
+    critRate: ["暴击率", "CRIT Rate"],
+    critDmg: ["暴击伤害", "CRIT DMG"],
+    atkPercent: ["攻击力%", "ATK%"],
+    atk: ["攻击力", "ATK"],
+    hpPercent: ["生命值%", "HP%"],
+    hp: ["生命值", "HP"],
+    defPercent: ["防御力%", "DEF%"],
+    def: ["防御力", "DEF"],
+    speed: ["速度", "SPD"],
+    energyRecharge: ["充能效率", "Energy Recharge"],
+    elementalMastery: ["元素精通", "Elemental Mastery"],
+    healingBonus: ["治疗加成", "Healing Bonus"],
+    dmgBonus: ["属性伤害加成", "DMG Bonus"],
+    breakEffect: ["击破特攻", "Break Effect"],
+    effectHit: ["效果命中", "Effect Hit"],
+    effectRes: ["效果抵抗", "Effect RES"],
+    anomalyProficiency: ["异常精通", "Anomaly Proficiency"],
+    anomalyMastery: ["异常掌控", "Anomaly Mastery"],
+    impact: ["冲击力", "Impact"],
+    penRatio: ["穿透率", "PEN Ratio"],
+    other: ["其他", "Other"],
+  };
+  const pair = labels[key];
+  return pair ? pair[chinese ? 0 : 1] : key;
+}
+
+function statListLabel(keys: RosterStatKey[], chinese: boolean) {
+  return keys.map(key => statKeyLabel(key, chinese)).join(" / ");
+}
+
+function mainTargetLabel(target: RosterMainStatTarget, chinese: boolean) {
+  if (target.slotKey === "disc" && target.slotNumber !== undefined) {
+    return chinese
+      ? `驱动盘 ${target.slotNumber}`
+      : `Disc ${target.slotNumber}`;
+  }
+  return slotKeyLabel(target.slotKey, chinese);
+}
+
 function artifactSlotLabel(change: RosterArtifactChange, chinese: boolean) {
   const artifact = change.after ?? change.before;
   if (artifact?.slot) return artifact.slot;
@@ -881,6 +928,12 @@ function roleText(role: RosterBuildRole, chinese: boolean) {
 
 function suggestionText(suggestion: RosterSuggestion, chinese: boolean) {
   const amount = suggestion.amount ?? 0;
+  const scoreNote = (zhUnit = "分", enUnit = "pts") =>
+    suggestion.currentScore !== undefined
+      ? chinese
+        ? `（当前 ${suggestion.currentScore}${zhUnit}）`
+        : ` (currently ${suggestion.currentScore} ${enUnit})`
+      : "";
   switch (suggestion.code) {
     case "level":
       return chinese
@@ -895,6 +948,11 @@ function suggestionText(suggestion: RosterSuggestion, chinese: boolean) {
         ? `武器精炼还有提升空间（差 ${amount} 级）。`
         : `Weapon refinement can be improved (${amount} levels left).`;
     case "skill-level":
+      if (suggestion.skillName) {
+        return chinese
+          ? `技能「${suggestion.skillName}」等级偏低，建议升到 10 级（还差 ${amount} 级）。`
+          : `Skill "${suggestion.skillName}" is low; raise it to level 10 (${amount} levels left).`;
+      }
       return chinese
         ? `技能等级偏低，建议继续升级（差 ${amount} 级）。`
         : `Skill levels are low; consider upgrading (${amount} levels left).`;
@@ -902,24 +960,69 @@ function suggestionText(suggestion: RosterSuggestion, chinese: boolean) {
       return chinese
         ? `有装备尚未强化满（合计差 ${amount} 级）。`
         : `Some gear is not fully upgraded (${amount} levels total).`;
-    case "main-stat":
+    case "main-stat": {
+      const slot = slotKeyLabel(suggestion.target, chinese);
+      const name = suggestion.artifactName
+        ? chinese
+          ? `（${suggestion.artifactName}）`
+          : ` (${suggestion.artifactName})`
+        : "";
+      const mainText = suggestion.mainStats?.length
+        ? statListLabel(suggestion.mainStats, chinese)
+        : chinese
+        ? "更契合当前流派的主词条"
+        : "a better-matched main stat";
+      const current =
+        suggestion.currentScore !== undefined
+          ? chinese
+            ? `（当前契合度 ${suggestion.currentScore}%）`
+            : ` (${suggestion.currentScore}% fit)`
+          : "";
       return chinese
-        ? `有 ${amount} 件装备主词条不契合当前流派（优先调整${slotKeyLabel(
-            suggestion.target,
-            true
-          )}）。`
-        : `${amount} gear piece(s) have a mismatched main stat (start with ${slotKeyLabel(
-            suggestion.target,
-            false
-          )}).`;
-    case "substat":
+        ? `${slot}${name}主词条不契合${current}，建议换成 ${mainText}，可提升装备评分与总评。`
+        : `${slot}${name} has a mismatched main stat${current}; switch to ${mainText} to improve gear and total score.`;
+    }
+    case "artifact-replace": {
+      const slot = slotKeyLabel(suggestion.target, chinese);
+      const name = suggestion.artifactName
+        ? chinese
+          ? `（${suggestion.artifactName}）`
+          : ` (${suggestion.artifactName})`
+        : "";
+      const current = scoreNote();
+      if (suggestion.stats?.length) {
+        const statsText = statListLabel(suggestion.stats, chinese);
+        return chinese
+          ? `${slot}${name}有效副词条偏少${current}，建议换成带 ${statsText} 的装备，可提高有效词条评分。`
+          : `${slot}${name} has too few effective substats${current}; replace it with gear carrying ${statsText} to raise the substat score.`;
+      }
       return chinese
-        ? "有效副词条偏少，建议继续刷取双暴、速度等关键属性。"
-        : "Effective substats are low; look for more crit, speed, and key stats.";
-    case "set":
+        ? `${slot}${name}有效副词条偏少${current}，建议换一件副词条更好的装备。`
+        : `${slot}${name} has too few effective substats${current}; replace it with a better-substat piece.`;
+    }
+    case "substat": {
+      const current = scoreNote();
+      if (suggestion.stats?.length) {
+        return chinese
+          ? `整体有效副词条偏少${current}，优先堆叠：${statListLabel(
+              suggestion.stats,
+              true
+            )}。`
+          : `Overall effective substats are low${current}; prioritize ${statListLabel(
+              suggestion.stats,
+              false
+            )}.`;
+      }
       return chinese
-        ? "套装效果不完整，建议凑齐 4 件套或 2+2 套装。"
-        : "Set bonuses are incomplete; aim for a 4-piece or 2+2 combination.";
+        ? `整体有效副词条偏少${current}，建议继续刷取有效副词条。`
+        : `Overall effective substats are low${current}; keep farming for useful substats.`;
+    }
+    case "set": {
+      const current = scoreNote();
+      return chinese
+        ? `套装效果不完整${current}，建议凑齐 4 件套或 2+2 套装以提升套装评分。`
+        : `Set bonuses are incomplete${current}; aim for a 4-piece or 2+2 combination to improve set score.`;
+    }
     default:
       return "";
   }
@@ -1336,7 +1439,45 @@ function RosterDetail(props: {
             </div>
             <div class="roster-build-columns">
               <div class="roster-build-box">
-                <h4>{t("提升建议", "Suggestions")}</h4>
+                <h4>
+                  {t("提升建议（按优先级）", "Suggestions (by priority)")}
+                </h4>
+                <Show
+                  when={
+                    build().targetStats.length > 0 ||
+                    build().targetMainStats.length > 0
+                  }
+                >
+                  <div class="roster-build-targets">
+                    <Show when={build().targetStats.length > 0}>
+                      <div class="roster-build-target">
+                        <span>{t("目标副词条", "Target substats")}</span>
+                        <strong>
+                          {statListLabel(build().targetStats, props.chinese)}
+                        </strong>
+                      </div>
+                    </Show>
+                    <Show when={build().targetMainStats.length > 0}>
+                      <div class="roster-build-target">
+                        <span>{t("目标主词条", "Target main stats")}</span>
+                        <strong>
+                          {build()
+                            .targetMainStats.map(
+                              target =>
+                                `${mainTargetLabel(
+                                  target,
+                                  props.chinese
+                                )} ${statListLabel(
+                                  target.stats,
+                                  props.chinese
+                                )}`
+                            )
+                            .join(" · ")}
+                        </strong>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
                 <Show
                   when={build().suggestions.length > 0}
                   fallback={
