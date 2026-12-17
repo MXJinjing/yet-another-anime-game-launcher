@@ -1,8 +1,11 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getGameUserDataFolder } from "@src/clients/game-data-paths";
 import { readDirectory, resolveSidecarPath } from "@platform/neutralino";
 import { exec2 } from "@runtime/command-runner";
-import { readGameHistory } from "../../src/pull-analysis/history-local";
+import {
+  historyAccountLanguage,
+  readGameHistory,
+} from "../../src/pull-analysis/history-local";
 
 vi.mock("@src/clients/game-data-paths", () => ({
   getGameUserDataFolder: vi.fn(() => "Company/Client"),
@@ -16,9 +19,19 @@ vi.mock("@platform/neutralino", () => ({
 vi.mock("@runtime/command-runner", () => ({ exec2: vi.fn() }));
 
 const run = vi.mocked(exec2);
+beforeEach(() => {
+  vi.mocked(getGameUserDataFolder).mockReturnValue("Company/Client");
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+});
+
+it("uses the record language and falls back to zh-cn", () => {
+  expect(historyAccountLanguage("en-us")).toBe("en-us");
+  expect(historyAccountLanguage(" ja-jp ")).toBe("ja-jp");
+  expect(historyAccountLanguage(undefined)).toBe("zh-cn");
+  expect(historyAccountLanguage("")).toBe("zh-cn");
 });
 
 it("passes only the configured local cache locations to the offline helper", async () => {

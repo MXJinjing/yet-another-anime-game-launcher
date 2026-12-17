@@ -227,17 +227,31 @@ export function PullDashboard(props: {
     );
   }
 
-  function ItemImage(props: { row: PullReportRow }) {
+  function ItemImage(imageProps: { row: PullReportRow }) {
     const [failed, setFailed] = createSignal<string[]>([]);
     const [local] = createResource(
-      () =>
-        currentGame() === "hkrpg"
-          ? props.row.pull.item_id
-          : props.row.item?.icon,
-      icon =>
-        currentGame() === "hkrpg"
-          ? readCachedHkrpgPortrait(icon)
-          : readCachedHk4ePortrait(icon)
+      () => {
+        const pull = imageProps.row.pull;
+        const label = pull.name?.trim() || name(imageProps.row);
+        const lang = props.account.lang ?? "";
+        return props.game === "hkrpg"
+          ? ([props.game, pull.item_id, "", label, lang] as const)
+          : ([
+              props.game,
+              pull.item_id,
+              imageProps.row.item?.icon ?? "",
+              label,
+              lang,
+            ] as const);
+      },
+      ([game, itemId, icon, label, lang]) =>
+        game === "hkrpg"
+          ? readCachedHkrpgPortrait(itemId, label, lang || undefined)
+          : readCachedHk4ePortrait(icon || undefined, {
+              itemId,
+              name: label,
+              lang: lang || undefined,
+            })
     );
     const icon = () => {
       const cached = local();
@@ -246,14 +260,14 @@ export function PullDashboard(props: {
     return (
       <div
         class="pull-analysis-item-image"
-        data-rank={props.row.pull.rank_type}
-        title={name(props.row)}
+        data-rank={imageProps.row.pull.rank_type}
+        title={name(imageProps.row)}
       >
         <Show
           when={icon()}
           fallback={
             <span aria-hidden="true">
-              {rankLabel(props.row.pull.rank_type)}
+              {rankLabel(imageProps.row.pull.rank_type)}
             </span>
           }
         >

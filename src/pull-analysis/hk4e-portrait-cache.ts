@@ -2,47 +2,44 @@ import {
   readBinary,
   removeFileIfExists,
   resolve,
-  stats,
   writeBinary,
 } from "@platform/neutralino";
-import { exec2 } from "@runtime/command-runner";
 import { hk4ePortraitBase } from "@src/constants/yaaglm-config.secret.json";
 import {
   hk4eIconFile,
   hk4eWikiPortraitUrl,
   initialCatalog,
 } from "./hk4e-catalog";
+import {
+  detectImageMime,
+  ensureVersionedCacheDir,
+  fetchIconWithCurl,
+  iconObjectUrl,
+  maxIconBytes,
+} from "./icon-cache";
 import { readGachaArchive } from "./local";
+import { hk4eWikiKind, resolveWikiIcon } from "./wiki-catalog";
 
 const cacheDir = "pull-analysis-hk4e-portraits";
-const maxBytes = 1024 * 1024;
-const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-const pngEnd = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
 const images = new Map<string, Promise<string | undefined>>();
 const downloads = new Map<string, Promise<ArrayBuffer | undefined>>();
-type Download = {
-  file: string;
+type PortraitSource =
+  | { type: "icon"; file: string }
+  | { type: "wiki"; itemId: string; name?: string; lang?: string };
+type PortraitRequest = {
+  cacheKey: string;
+  source: PortraitSource;
+};
+type DownloadWork = {
+  request: PortraitRequest;
   complete: (data: ArrayBuffer | undefined) => void;
 };
-const reportQueue: Download[] = [];
-const backgroundQueue: Download[] = [];
+const reportQueue: DownloadWork[] = [];
+const backgroundQueue: DownloadWork[] = [];
 const parallelDownloads = 3;
 const parallelBackground = parallelDownloads - 1;
 let workers = 0;
-let cacheDirectory: Promise<void> | undefined;
 let maintenance: Promise<void> | undefined;
-
-function isPng(data: ArrayBuffer) {
-  const bytes = new Uint8Array(data);
-  return (
-    bytes.length >= 45 &&
-    bytes.length <= maxBytes &&
-    pngSignature.every((value, index) => bytes[index] === value) &&
-    pngEnd.every(
-      (value, index) => bytes[bytes.length - pngEnd.length + index] === value
-    )
-  );
-}
 
 async function fetchPortrait(
   file: string
@@ -73,7 +70,7 @@ async function fetchPortrait(
       next = await reader.read()
     ) {
       size += next.value.byteLength;
-      if (size > maxBytes) {
+      if (size > maxIconBytes) {
         await reader.cancel();
         return;
       }
@@ -85,52 +82,50 @@ async function fetchPortrait(
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    if (isPng(bytes.buffer)) return bytes.buffer;
+    return detectImageMime(bytes.buffer) ? bytes.buffer : "missing";
   } finally {
     clearTimeout(timeout);
   }
 }
 
-async function fetchWikiPortrait(url: string, pending: string) {
-  await exec2([
-    "/usr/bin/curl",
-    "--disable",
-    "--fail",
-    "--silent",
-    "--show-error",
-    "--globoff",
-    "--proto",
-    "=https",
-    "--max-time",
-    "8",
-    "--max-filesize",
-    String(maxBytes),
-    "--output",
-    resolve(pending),
-    url,
-  ]);
-  const { size } = await stats(pending);
-  if (size < 45 || size > maxBytes) return;
-  const data = await readBinary(pending);
-  if (isPng(data)) return data;
+async function cacheImage(path: string, pending: string, data?: ArrayBuffer) {
+  if (data) await writeBinary(pending, data);
+  await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
 }
 
-async function downloadPortrait(file: string) {
-  const primary = await fetchPortrait(file);
-  if (!primary) return;
-  const wikiURL = primary === "missing" ? hk4eWikiPortraitUrl(file) : undefined;
-  if (primary === "missing" && !wikiURL) return;
-  cacheDirectory ??= Neutralino.filesystem
-    .createDirectory(resolve(cacheDir))
-    .catch(() => undefined);
-  await cacheDirectory;
-  const path = `${cacheDir}/${file}`;
+async function downloadRequest(request: PortraitRequest) {
+  await ensureVersionedCacheDir(cacheDir);
+  const path = `${cacheDir}/${request.cacheKey}`;
   const pending = `${path}.${crypto.randomUUID()}.tmp`;
   try {
-    const data = wikiURL ? await fetchWikiPortrait(wikiURL, pending) : primary;
-    if (!data || data === "missing") return;
-    if (!wikiURL) await writeBinary(pending, data);
-    await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
+    if (request.source.type === "icon") {
+      const { file } = request.source;
+      const primary = await fetchPortrait(file);
+      if (primary && primary !== "missing") {
+        await cacheImage(path, pending, primary);
+        return primary;
+      }
+      const wikiURL = hk4eWikiPortraitUrl(file);
+      if (!wikiURL) return;
+      const data = await fetchIconWithCurl(wikiURL, pending, 8);
+      if (!data) return;
+      await cacheImage(path, pending);
+      return data;
+    }
+    const { itemId, name, lang } = request.source;
+    const kind = hk4eWikiKind(itemId);
+    if (!kind || !name) return;
+    const url = await resolveWikiIcon({
+      game: "hk4e",
+      kind,
+      itemId,
+      name,
+      lang,
+    }).catch(() => undefined);
+    if (!url) return;
+    const data = await fetchIconWithCurl(url, pending);
+    if (!data) return;
+    await cacheImage(path, pending);
     return data;
   } finally {
     await removeFileIfExists(pending).catch(() => undefined);
@@ -144,10 +139,10 @@ function drainDownloads() {
       (workers < parallelBackground ? backgroundQueue.shift() : undefined);
     if (!work) return;
     workers++;
-    void downloadPortrait(work.file)
+    void downloadRequest(work.request)
       .catch(() => undefined)
       .then(data => {
-        downloads.delete(work.file);
+        downloads.delete(work.request.cacheKey);
         workers--;
         work.complete(data);
         drainDownloads();
@@ -155,11 +150,13 @@ function drainDownloads() {
   }
 }
 
-function queueDownload(file: string, forReport: boolean) {
-  const existing = downloads.get(file);
+function queueDownload(request: PortraitRequest, forReport: boolean) {
+  const existing = downloads.get(request.cacheKey);
   if (existing) {
     const index = forReport
-      ? backgroundQueue.findIndex(task => task.file === file)
+      ? backgroundQueue.findIndex(
+          task => task.request.cacheKey === request.cacheKey
+        )
       : -1;
     if (index >= 0) {
       reportQueue.push(...backgroundQueue.splice(index, 1));
@@ -168,20 +165,33 @@ function queueDownload(file: string, forReport: boolean) {
     return existing;
   }
   const task = new Promise<ArrayBuffer | undefined>(complete => {
-    (forReport ? reportQueue : backgroundQueue).push({ file, complete });
+    (forReport ? reportQueue : backgroundQueue).push({ request, complete });
   });
-  downloads.set(file, task);
+  downloads.set(request.cacheKey, task);
   drainDownloads();
   return task;
 }
 
-async function loadPortrait(file: string, forReport = false) {
-  const data = await readBinary(`${cacheDir}/${file}`).catch(() => undefined);
-  return data && isPng(data) ? data : queueDownload(file, forReport);
+async function loadRequest(request: PortraitRequest, forReport = false) {
+  await ensureVersionedCacheDir(cacheDir);
+  const path = `${cacheDir}/${request.cacheKey}`;
+  const cached = await readBinary(path).catch(() => undefined);
+  if (cached) {
+    if (detectImageMime(cached)) return cached;
+    await removeFileIfExists(path).catch(() => undefined);
+  }
+  return queueDownload(request, forReport);
 }
 
 export function maintainHk4ePortraits() {
   return (maintenance ??= (async () => {
+    const requests: PortraitRequest[] = [];
+    const seen = new Set<string>();
+    const add = (request: PortraitRequest) => {
+      if (seen.has(request.cacheKey)) return;
+      seen.add(request.cacheKey);
+      requests.push(request);
+    };
     const byId = new Map(
       initialCatalog.items.flatMap(({ id, icon }) => {
         const file = icon && hk4eIconFile(icon);
@@ -189,33 +199,71 @@ export function maintainHk4ePortraits() {
       })
     );
     const archive = await readGachaArchive().catch(() => undefined);
-    const used = (archive?.hk4e ?? []).flatMap(account =>
-      account.list.flatMap(({ item_id }) => byId.get(item_id) ?? [])
-    );
-    const files = [...new Set([...used, ...byId.values()])];
+    for (const account of archive?.hk4e ?? []) {
+      for (const pull of account.list) {
+        const file = byId.get(pull.item_id);
+        if (file) {
+          add({ cacheKey: file, source: { type: "icon", file } });
+        } else if (hk4eWikiKind(pull.item_id) && pull.name) {
+          add({
+            cacheKey: `item-${pull.item_id}.img`,
+            source: {
+              type: "wiki",
+              itemId: pull.item_id,
+              name: pull.name,
+              lang: account.lang,
+            },
+          });
+        }
+      }
+    }
+    for (const { icon } of initialCatalog.items) {
+      const file = icon && hk4eIconFile(icon);
+      if (file) add({ cacheKey: file, source: { type: "icon", file } });
+    }
     await Promise.all(
       Array.from({ length: parallelBackground }, async () => {
-        for (let file = files.shift(); file; file = files.shift()) {
-          await loadPortrait(file);
+        for (
+          let request = requests.shift();
+          request;
+          request = requests.shift()
+        ) {
+          await loadRequest(request);
         }
       })
     );
   })());
 }
 
-export function readCachedHk4ePortrait(icon: string) {
-  const file = hk4eIconFile(icon);
-  if (!file) return;
-  const loaded = images.get(file);
+export function readCachedHk4ePortrait(
+  icon?: string,
+  options: { itemId?: string; name?: string; lang?: string } = {}
+) {
+  let request: PortraitRequest | undefined;
+  const file = icon ? hk4eIconFile(icon) : undefined;
+  if (file) {
+    request = { cacheKey: file, source: { type: "icon", file } };
+  } else if (options.itemId && hk4eWikiKind(options.itemId)) {
+    request = {
+      cacheKey: `item-${options.itemId}.img`,
+      source: {
+        type: "wiki",
+        itemId: options.itemId,
+        name: options.name,
+        lang: options.lang,
+      },
+    };
+  }
+  if (!request) return;
+  const loaded = images.get(request.cacheKey);
   if (loaded) return loaded;
   const current = (async () => {
-    const data = await loadPortrait(file, true);
-    if (data)
-      return URL.createObjectURL(new Blob([data], { type: "image/png" }));
+    const data = await loadRequest(request, true);
+    return data ? iconObjectUrl(data) : undefined;
   })().catch(() => undefined);
-  images.set(file, current);
+  images.set(request.cacheKey, current);
   void current.then(url => {
-    if (!url) images.delete(file);
+    if (!url) images.delete(request.cacheKey);
   });
   return current;
 }

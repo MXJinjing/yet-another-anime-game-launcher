@@ -21,11 +21,16 @@ export type OnlineHistoryStatus =
 export type HistoryReply = (
   | {
       state: "ok";
-      accounts: { uid: string; list: Pull[] }[];
+      accounts: { uid: string; lang?: string; list: Pull[] }[];
       source?: "online";
     }
   | { state: "no-history" | "invalid" | "unavailable" }
 ) & { onlineStatus?: OnlineHistoryStatus };
+
+export function historyAccountLanguage(lang?: string) {
+  const trimmed = typeof lang === "string" ? lang.trim() : "";
+  return trimmed || "zh-cn";
+}
 
 export type HistoryProgress =
   | { phase: "online"; pool: string; pages: number; records: number }
