@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { exec } from "@runtime/command-runner";
+import { execQuiet } from "@runtime/command-runner";
 import {
   clearRosterCache,
   getRoster,
@@ -8,11 +8,11 @@ import {
 import { RosterError } from "../../src/roster-analysis/types";
 
 vi.mock("@runtime/command-runner", () => ({
-  exec: vi.fn(),
+  execQuiet: vi.fn(),
   isCommandFailedError: () => false,
 }));
 
-const run = vi.mocked(exec);
+const run = vi.mocked(execQuiet);
 
 function hk4ePayload() {
   return {
@@ -45,6 +45,17 @@ describe("getRoster", () => {
     const first = await getRoster("hk4e", "291714929", { now: 1000 });
     expect(first.profile.uid).toBe("291714929");
     const args = run.mock.calls[0][0] as string[];
+    expect(args).toContain("--disable");
+    expect(args).toContain("--proto-redir");
+    expect(
+      args.slice(args.indexOf("--proto"), args.indexOf("--proto") + 2)
+    ).toEqual(["--proto", "=https"]);
+    expect(
+      args.slice(
+        args.indexOf("--proto-redir"),
+        args.indexOf("--proto-redir") + 2
+      )
+    ).toEqual(["--proto-redir", "=https"]);
     expect(
       args.some(part => part.includes("enka.network/api/uid/291714929"))
     ).toBe(true);
@@ -89,6 +100,9 @@ describe("getRoster", () => {
       code: "network",
     });
 
+    await expect(getRoster("hkrpg", "bad")).rejects.toMatchObject({
+      code: "invalid-uid",
+    });
     await expect(getRoster("hkrpg", "bad")).rejects.toBeInstanceOf(RosterError);
   });
 

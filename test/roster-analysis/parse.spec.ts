@@ -82,6 +82,7 @@ function hkrpgFixture() {
         path: { name: "虚无" },
         element: { name: "量子" },
         light_cone: {
+          id: 23057,
           name: "测试光锥",
           level: 80,
           rank: 1,
@@ -234,8 +235,10 @@ describe("parseHk4eShowcase", () => {
     expect(character.name).toBe("那维莱特");
     expect(character.level).toBe(90);
     expect(character.constellation).toBe(1);
+    expect(character.element).toBe("水");
     expect(character.weapon).toMatchObject({
       name: "万世流涌大典",
+      icon: "UI_EquipIcon_Catalyst_Iudex.png",
       level: 90,
       refinement: 1,
       rarity: 5,
@@ -248,6 +251,7 @@ describe("parseHk4eShowcase", () => {
     expect(character.artifacts).toHaveLength(5);
     expect(character.artifacts?.[0]).toMatchObject({
       slot: "生之花",
+      icon: "slot:flower",
       level: 20,
       maxLevel: 20,
       rarity: 5,
@@ -285,6 +289,7 @@ describe("parseHkrpgShowcase", () => {
     expect(character.specialty).toBe("虚无");
     expect(character.weapon).toMatchObject({
       name: "测试光锥",
+      icon: "23057",
       level: 80,
       refinement: 1,
       stats: [
@@ -301,6 +306,7 @@ describe("parseHkrpgShowcase", () => {
     });
     expect(character.artifacts?.[0]).toMatchObject({
       slot: "头部",
+      icon: "slot:head",
       name: "测试头部",
       setName: "测试套装",
       level: 15,
@@ -344,11 +350,16 @@ describe("parseNapShowcase", () => {
     expect(character.element).toBe("冰");
     expect(character.specialty).toBe("强攻");
     expect(character.weapon?.name).not.toBe("#12001");
-    expect(character.weapon).toMatchObject({ level: 60, refinement: 5 });
+    expect(character.weapon).toMatchObject({
+      icon: "wengine",
+      level: 60,
+      refinement: 5,
+    });
     expect(character.skills).toEqual([12, 12, 12, 12]);
     expect(character.itemLevels).toHaveLength(6);
     expect(character.artifacts?.[0]).toMatchObject({
       slot: "驱动盘 1",
+      icon: "disc",
       setName: "啄木鸟电音",
       level: 15,
       mainStat: { label: "暴击率", value: "24%" },

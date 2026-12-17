@@ -10,6 +10,7 @@ export type RosterStat = {
 
 export type RosterWeapon = {
   name: string;
+  icon?: string;
   level: number;
   refinement: number;
   maxLevel: number;
@@ -19,6 +20,7 @@ export type RosterWeapon = {
 
 export type RosterArtifact = {
   slot?: string;
+  icon?: string;
   name?: string;
   setName?: string;
   level: number;
@@ -79,7 +81,8 @@ export type RosterErrorCode =
   | "not-found"
   | "rate-limit"
   | "unavailable"
-  | "invalid";
+  | "invalid"
+  | "invalid-uid";
 
 export class RosterError extends Error {
   constructor(readonly code: RosterErrorCode, message?: string) {

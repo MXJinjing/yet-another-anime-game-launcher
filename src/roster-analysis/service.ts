@@ -1,4 +1,4 @@
-import { exec, isCommandFailedError } from "@runtime/command-runner";
+import { execQuiet, isCommandFailedError } from "@runtime/command-runner";
 import { parseRoster } from "./parse";
 import {
   RosterError,
@@ -50,13 +50,16 @@ function statusError(status: number): RosterError {
 async function requestJson(url: string): Promise<unknown> {
   let stdout = "";
   try {
-    const result = await exec([
+    const result = await execQuiet([
       "/usr/bin/curl",
+      "--disable",
       "--silent",
       "--show-error",
       "--location",
       "--globoff",
       "--proto",
+      "=https",
+      "--proto-redir",
       "=https",
       "--max-time",
       "20",
@@ -101,7 +104,7 @@ export async function getRoster(
   options: { force?: boolean; now?: number } = {}
 ): Promise<RosterResult> {
   const uid = normalizeRosterUid(uidInput);
-  if (!uid) throw new RosterError("invalid");
+  if (!uid) throw new RosterError("invalid-uid");
   const now = options.now ?? Date.now();
   const key = cacheKey(game, uid);
   const cached = cache.get(key);

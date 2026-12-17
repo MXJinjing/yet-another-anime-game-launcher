@@ -641,3 +641,394 @@
   font-size: 11px;
   white-space: nowrap;
 }
+
+.roster-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.roster-uid-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roster-uid-input {
+  width: 136px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 9px;
+  background: var(--miyo-panel);
+  color: var(--miyo-text);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-uid-input:focus {
+  border-color: var(--miyo-accent);
+  outline: none;
+}
+
+.roster-query {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--miyo-accent);
+  color: var(--miyo-accent-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+
+.roster-query:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.roster-privacy-link {
+  border: none;
+  background: transparent;
+  color: var(--miyo-accent);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 4px;
+  cursor: pointer;
+}
+
+.roster-privacy-link:hover,
+.roster-privacy-link:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+
+.roster-privacy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 14px;
+  background: var(--miyo-panel);
+}
+
+.roster-privacy h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.roster-privacy p {
+  margin: 0;
+  color: var(--miyo-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.roster-privacy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roster-privacy-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--miyo-line) 36%, transparent);
+}
+
+.roster-privacy-list strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.roster-privacy-list span {
+  color: var(--miyo-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.roster-privacy-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roster-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.roster-tags .roster-element {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  --element-color: #94a3b8;
+  border: 1px solid color-mix(in srgb, var(--element-color) 45%, transparent);
+  background: color-mix(in srgb, var(--element-color) 16%, transparent);
+  color: var(--element-color);
+}
+
+.roster-element .roster-glyph {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+}
+
+.roster-element em {
+  font-style: normal;
+  line-height: 1.2;
+}
+
+.roster-element[data-element="fire"] {
+  --element-color: #ea580c;
+}
+.roster-element[data-element="water"] {
+  --element-color: #2563eb;
+}
+.roster-element[data-element="ice"] {
+  --element-color: #0284c7;
+}
+.roster-element[data-element="electric"] {
+  --element-color: #9333ea;
+}
+.roster-element[data-element="wind"] {
+  --element-color: #059669;
+}
+.roster-element[data-element="rock"] {
+  --element-color: #ca8a04;
+}
+.roster-element[data-element="grass"] {
+  --element-color: #65a30d;
+}
+.roster-element[data-element="quantum"] {
+  --element-color: #4f46e5;
+}
+.roster-element[data-element="imaginary"] {
+  --element-color: #b7791f;
+}
+.roster-element[data-element="physical"] {
+  --element-color: #64748b;
+}
+.roster-element[data-element="ether"] {
+  --element-color: #db2777;
+}
+.roster-element[data-element="frost"] {
+  --element-color: #0e7490;
+}
+.roster-element[data-element="lumen"] {
+  --element-color: #ca8a04;
+}
+
+.roster-line--weapon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roster-line--weapon > span:first-child {
+  flex: none;
+  margin-right: 0;
+}
+
+.roster-line-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.roster-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 11px;
+  background: linear-gradient(135deg, var(--miyo-line), var(--miyo-panel));
+  color: var(--miyo-text);
+  overflow: hidden;
+}
+
+.roster-item-icon--small {
+  width: 22px;
+  height: 22px;
+  flex-basis: 22px;
+  border-radius: 6px;
+}
+
+.roster-item-icon--large {
+  width: 52px;
+  height: 52px;
+  flex-basis: 52px;
+  border-radius: 12px;
+}
+
+img.roster-item-icon {
+  object-fit: cover;
+}
+
+.roster-item-icon--fallback .roster-slot-icon {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  border-radius: inherit;
+  background: transparent;
+}
+
+.roster-slot-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  padding: 4px;
+  border-radius: 7px;
+  background: color-mix(
+    in srgb,
+    var(--slot-color, var(--miyo-accent)) 16%,
+    transparent
+  );
+  color: var(--slot-color, var(--miyo-accent));
+  --slot-color: #94a3b8;
+}
+
+.roster-slot-icon[data-slot="flower"] {
+  --slot-color: #db2777;
+}
+.roster-slot-icon[data-slot="plume"] {
+  --slot-color: #2563eb;
+}
+.roster-slot-icon[data-slot="sands"] {
+  --slot-color: #d97706;
+}
+.roster-slot-icon[data-slot="goblet"] {
+  --slot-color: #7c3aed;
+}
+.roster-slot-icon[data-slot="circlet"] {
+  --slot-color: #ca8a04;
+}
+.roster-slot-icon[data-slot="head"] {
+  --slot-color: #e11d48;
+}
+.roster-slot-icon[data-slot="hands"] {
+  --slot-color: #ea580c;
+}
+.roster-slot-icon[data-slot="body"] {
+  --slot-color: #2563eb;
+}
+.roster-slot-icon[data-slot="feet"] {
+  --slot-color: #059669;
+}
+.roster-slot-icon[data-slot="sphere"] {
+  --slot-color: #4f46e5;
+}
+.roster-slot-icon[data-slot="rope"] {
+  --slot-color: #db2777;
+}
+.roster-slot-icon[data-slot="disc"] {
+  --slot-color: #7c3aed;
+}
+.roster-slot-icon[data-slot="wengine"] {
+  --slot-color: #0891b2;
+}
+.roster-slot-icon[data-slot="weapon"] {
+  --slot-color: #64748b;
+}
+
+.roster-weapon-card {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.roster-weapon-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.roster-artifact-head .roster-artifact-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--miyo-text);
+  font-size: inherit;
+}
+
+.roster-artifact-head .roster-artifact-title .roster-slot-icon {
+  width: 22px;
+  height: 22px;
+  flex-basis: 22px;
+  padding: 3px;
+}
+
+.roster-artifact-title strong {
+  color: var(--miyo-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.roster-score[data-tone="graduate"],
+.roster-artifact-head .roster-artifact-score[data-tone="graduate"] {
+  background: #15803d;
+  color: #fff;
+}
+
+.roster-score[data-tone="near"],
+.roster-artifact-head .roster-artifact-score[data-tone="near"] {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.roster-score[data-tone="forming"],
+.roster-artifact-head .roster-artifact-score[data-tone="forming"] {
+  background: #b45309;
+  color: #fff;
+}
+
+.roster-score[data-tone="starter"],
+.roster-artifact-head .roster-artifact-score[data-tone="starter"] {
+  background: #64748b;
+  color: #fff;
+}
+
+.roster-score-track[data-tone="graduate"] span {
+  background: #22c55e;
+}
+.roster-score-track[data-tone="near"] span {
+  background: #3b82f6;
+}
+.roster-score-track[data-tone="forming"] span {
+  background: #f59e0b;
+}
+.roster-score-track[data-tone="starter"] span {
+  background: #94a3b8;
+}
+
+.roster-grade[data-tone="graduate"] {
+  color: #15803d;
+}
+.roster-grade[data-tone="near"] {
+  color: #1d4ed8;
+}
+.roster-grade[data-tone="forming"] {
+  color: #b45309;
+}
+.roster-grade[data-tone="starter"] {
+  color: #64748b;
+}

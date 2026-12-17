@@ -64,6 +64,23 @@ export async function exec(
   return ret;
 }
 
+/**
+ * Run a command without writing it to the launcher log.
+ * Used for privacy-sensitive requests whose arguments contain a user ID.
+ * Failure details are redacted for the same reason.
+ */
+export async function execQuiet(
+  segments: CommandSegments,
+  env?: { [key: string]: string }
+): Promise<Neutralino.os.ExecCommandResult> {
+  const cmd = build(segments, env);
+  const ret = await execCommand(cmd, {});
+  if (ret.exitCode != 0) {
+    throw new CommandFailedError(ret.exitCode, "[redacted]", "", "");
+  }
+  return ret;
+}
+
 export async function exec2(
   segments: CommandSegments,
   env?: { [key: string]: string },

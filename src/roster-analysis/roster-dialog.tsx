@@ -1,15 +1,22 @@
 import {
   createEffect,
+  createMemo,
   createSignal,
   For,
   on,
+  onCleanup,
   Show,
-  createMemo,
 } from "solid-js";
 import { AppModal, AppModalButton } from "@src/components/app-modal";
 import { readCachedHk4ePortrait } from "../pull-analysis/hk4e-portrait-cache";
 import { readCachedHkrpgPortrait } from "../pull-analysis/hkrpg-portrait-cache";
 import { readGachaArchive } from "../pull-analysis/local";
+import {
+  readRosterConsent,
+  rosterDataSources,
+  writeRosterConsent,
+} from "./privacy";
+import { RosterElementBadge, RosterSlotIcon } from "./roster-icons";
 import { calculateArtifactScore, clamp } from "./score";
 import { getRoster, normalizeRosterUid } from "./service";
 import {
@@ -26,6 +33,13 @@ function average(values: number[]) {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
+function scoreTone(score: number): RosterCharacter["grade"] {
+  if (score >= 85) return "graduate";
+  if (score >= 70) return "near";
+  if (score >= 50) return "forming";
+  return "starter";
+}
+
 export function RosterDialog(props: {
   opened: boolean;
   game: RosterGame;
@@ -38,6 +52,10 @@ export function RosterDialog(props: {
   const t = (zh: string, en: string) => (props.chinese ? zh : en);
   const [accounts, setAccounts] = createSignal<string[]>([]);
   const [archiveLoaded, setArchiveLoaded] = createSignal(false);
+  const [consentLoaded, setConsentLoaded] = createSignal(false);
+  const [consent, setConsent] = createSignal(false);
+  const [privacyOpen, setPrivacyOpen] = createSignal(false);
+  const [uidInput, setUidInput] = createSignal("");
   const [selectedUid, setSelectedUid] = createSignal("");
   const [result, setResult] = createSignal<RosterResult>();
   const [loading, setLoading] = createSignal(false);
@@ -66,6 +84,11 @@ export function RosterDialog(props: {
 
   const errorText = (code: RosterErrorCode) => {
     switch (code) {
+      case "invalid-uid":
+        return t(
+          "UID 格式不正确，请输入 9-10 位数字 UID。",
+          "Invalid UID. Enter a 9-10 digit UID."
+        );
       case "not-found":
         return t(
           "未找到这个 UID 的角色展柜。",
@@ -101,7 +124,7 @@ export function RosterDialog(props: {
   async function load(uid: string, force = false) {
     const normalized = normalizeRosterUid(uid);
     if (!normalized) {
-      setError("invalid");
+      setError("invalid-uid");
       setResult(undefined);
       setLoading(false);
       return;
@@ -123,6 +146,45 @@ export function RosterDialog(props: {
     }
   }
 
+  function queryUid(uid = uidInput(), force = false) {
+    const normalized = normalizeRosterUid(uid);
+    if (!normalized) {
+      setSelectedUid("");
+      setSelectedCharacterId(undefined);
+      setResult(undefined);
+      setError("invalid-uid");
+      return;
+    }
+    if (!consent()) {
+      setPrivacyOpen(true);
+      return;
+    }
+    if (selectedUid() !== normalized) {
+      setSelectedCharacterId(undefined);
+      setResult(undefined);
+    }
+    setUidInput(normalized);
+    setSelectedUid(normalized);
+    void load(normalized, force);
+  }
+
+  function updateUid(value: string) {
+    setUidInput(value);
+    if (error() === "invalid-uid") setError(undefined);
+  }
+
+  function acceptPrivacy() {
+    setConsent(true);
+    setPrivacyOpen(false);
+    void writeRosterConsent().catch(() => undefined);
+    const normalized = normalizeRosterUid(uidInput());
+    if (normalized) {
+      setUidInput(normalized);
+      setSelectedUid(normalized);
+      void load(normalized);
+    }
+  }
+
   createEffect(
     on(
       () => [props.opened, props.game] as const,
@@ -132,38 +194,51 @@ export function RosterDialog(props: {
         setResult(undefined);
         setError(undefined);
         setSelectedUid("");
+        setUidInput("");
         setSelectedCharacterId(undefined);
         setAccounts([]);
         setArchiveLoaded(false);
+        setConsentLoaded(false);
+        setConsent(false);
+        setPrivacyOpen(false);
         if (!opened) return;
-        void readGachaArchive()
-          .then(archive => {
-            if (!props.opened) return;
-            const entries = [...(archive[props.game] ?? [])].sort(
-              (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0)
-            );
-            const uids = [
-              ...new Set(entries.map(entry => entry.uid).filter(Boolean)),
-            ];
-            setAccounts(uids);
-            setSelectedUid(uids[0] ?? "");
-            setArchiveLoaded(true);
-          })
-          .catch(() => {
-            if (!props.opened) return;
-            setAccounts([]);
-            setArchiveLoaded(true);
-          });
-      }
-    )
-  );
-
-  createEffect(
-    on(
-      () => [props.opened, archiveLoaded(), selectedUid()] as const,
-      ([opened, loaded, uid]) => {
-        if (!opened || !loaded || !uid) return;
-        void load(uid);
+        let alive = true;
+        onCleanup(() => {
+          alive = false;
+        });
+        void (async () => {
+          let allowed = false;
+          let archive: Awaited<ReturnType<typeof readGachaArchive>> = {};
+          await Promise.all([
+            readRosterConsent()
+              .then(value => {
+                allowed = value;
+              })
+              .catch(() => undefined),
+            readGachaArchive()
+              .then(value => {
+                archive = value;
+              })
+              .catch(() => undefined),
+          ]);
+          if (!alive || !props.opened) return;
+          const entries = [...(archive[props.game] ?? [])].sort(
+            (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0)
+          );
+          const uids = [
+            ...new Set(entries.map(entry => entry.uid).filter(Boolean)),
+          ];
+          const defaultUid = uids[0] ?? "";
+          setAccounts(uids);
+          setUidInput(defaultUid);
+          setConsent(allowed);
+          setArchiveLoaded(true);
+          setConsentLoaded(true);
+          if (allowed && defaultUid) {
+            setSelectedUid(defaultUid);
+            void load(defaultUid);
+          }
+        })();
       }
     )
   );
@@ -176,6 +251,8 @@ export function RosterDialog(props: {
   const selectedCharacter = createMemo(() =>
     characters().find(character => character.id === selectedCharacterId())
   );
+  const headerUid = () =>
+    profile()?.uid || selectedUid() || normalizeRosterUid(uidInput()) || "-";
 
   return (
     <AppModal
@@ -195,7 +272,7 @@ export function RosterDialog(props: {
           <div class="roster-identity">
             <strong class="roster-identity-name">{profileTitle()}</strong>
             <span class="roster-identity-meta">
-              UID {selectedUid() || profile()?.uid || "-"}
+              UID {headerUid()}
               <Show when={profile()?.level}>
                 {level => <span> · Lv.{level()}</span>}
               </Show>
@@ -205,129 +282,256 @@ export function RosterDialog(props: {
             </Show>
           </div>
           <div class="roster-actions">
+            <div class="roster-uid-field">
+              <input
+                class="roster-uid-input"
+                type="text"
+                inputMode="numeric"
+                autocomplete="off"
+                spellcheck={false}
+                maxLength={12}
+                aria-label={t("UID", "UID")}
+                placeholder={t("输入 9-10 位 UID", "9-10 digit UID")}
+                value={uidInput()}
+                onInput={event => updateUid(event.currentTarget.value)}
+                onKeyDown={event => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    queryUid();
+                  }
+                }}
+              />
+              <button
+                class="roster-query"
+                type="button"
+                disabled={loading() || !uidInput().trim()}
+                onClick={() => queryUid()}
+              >
+                {t("查询", "Check")}
+              </button>
+            </div>
             <Show when={accounts().length > 1}>
               <select
                 class="roster-uid-select"
-                aria-label={t("选择 UID", "Select UID")}
-                value={selectedUid()}
-                onChange={event => setSelectedUid(event.currentTarget.value)}
+                aria-label={t("抽卡记录 UID", "Pull history UID")}
+                value={accounts().includes(uidInput()) ? uidInput() : ""}
+                onChange={event => {
+                  const uid = event.currentTarget.value;
+                  if (!uid) return;
+                  updateUid(uid);
+                  queryUid(uid);
+                }}
               >
+                <option value="" disabled>
+                  {t("抽卡记录 UID", "Pull UID")}
+                </option>
                 <For each={accounts()}>
                   {uid => <option value={uid}>{uid}</option>}
                 </For>
               </select>
             </Show>
-            <Show when={selectedUid()}>
+            <Show when={selectedUid() && consent() && !privacyOpen()}>
               <button
                 class="roster-refresh"
                 type="button"
                 disabled={loading()}
-                onClick={() => void load(selectedUid(), true)}
+                onClick={() => queryUid(selectedUid(), true)}
               >
                 {t("刷新", "Refresh")}
+              </button>
+            </Show>
+            <Show when={consentLoaded() && consent() && !privacyOpen()}>
+              <button
+                class="roster-privacy-link"
+                type="button"
+                onClick={() => setPrivacyOpen(true)}
+              >
+                {t("隐私说明", "Privacy")}
               </button>
             </Show>
           </div>
         </div>
 
-        <Show when={!archiveLoaded() || (loading() && !result())}>
+        <Show when={!archiveLoaded() || !consentLoaded()}>
           <div class="roster-state" role="status">
             <span class="roster-spinner" aria-hidden="true" />
             {t("正在读取角色展柜…", "Loading character showcase…")}
           </div>
         </Show>
 
-        <Show when={archiveLoaded() && !error() && accounts().length === 0}>
-          <div class="roster-state roster-state--empty">
-            <p class="roster-empty-title">{t("未找到 UID", "No UID found")}</p>
-            <p class="roster-empty-detail">
+        <Show
+          when={
+            archiveLoaded() && consentLoaded() && (!consent() || privacyOpen())
+          }
+        >
+          <section
+            class="roster-privacy"
+            role="region"
+            aria-label={t("隐私说明", "Privacy notice")}
+          >
+            <h3>{t("查询前请确认", "Before you continue")}</h3>
+            <p>
               {t(
-                "先在抽卡分析中读取或导入记录，再回来查看角色练度。",
-                "Read or import pull history first, then come back for character builds."
+                "查询角色展柜会把 UID 发送给以下第三方站点，用于获取公开的角色、武器和装备展示数据，并仅在本机展示和计算评分：",
+                "Checking a showcase sends your UID to these third-party sites to fetch public character, weapon, and gear data for local display and scoring:"
               )}
             </p>
-            <AppModalButton variant="primary" onClick={props.onOpenPulls}>
-              {t("打开抽卡分析", "Open pull analysis")}
-            </AppModalButton>
-          </div>
-        </Show>
-
-        <Show when={archiveLoaded() && error()}>
-          <div class="roster-state roster-state--empty">
-            <p class="roster-empty-title">{t("读取失败", "Could not load")}</p>
-            <p class="roster-empty-detail">{errorText(error() ?? "invalid")}</p>
-            <AppModalButton
-              variant="secondary"
-              disabled={loading()}
-              onClick={() => void load(selectedUid(), true)}
-            >
-              {t("重试", "Retry")}
-            </AppModalButton>
-          </div>
+            <ul class="roster-privacy-list">
+              <For each={rosterDataSources}>
+                {source => (
+                  <li>
+                    <strong>{source.domain}</strong>
+                    <span>{source.scope}</span>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <p class="roster-privacy-note">
+              {t(
+                "确认前不会发送任何请求；确认状态只保存在本机，之后查询不再重复询问。",
+                "No request is sent until you agree. Your choice is stored only on this device and is remembered for later checks."
+              )}
+            </p>
+            <div class="roster-privacy-actions">
+              <Show
+                when={!consent()}
+                fallback={
+                  <AppModalButton
+                    variant="primary"
+                    onClick={() => setPrivacyOpen(false)}
+                  >
+                    {t("关闭", "Close")}
+                  </AppModalButton>
+                }
+              >
+                <AppModalButton variant="primary" onClick={acceptPrivacy}>
+                  {normalizeRosterUid(uidInput())
+                    ? t("同意并查询", "Agree and check")
+                    : t("同意", "Agree")}
+                </AppModalButton>
+                <AppModalButton variant="secondary" onClick={props.onClose}>
+                  {t("暂不查询", "Not now")}
+                </AppModalButton>
+              </Show>
+            </div>
+          </section>
         </Show>
 
         <Show
           when={
-            archiveLoaded() &&
-            !error() &&
-            selectedUid() &&
-            result() &&
-            characters().length === 0
+            archiveLoaded() && consentLoaded() && consent() && !privacyOpen()
           }
         >
-          <div class="roster-state roster-state--empty">
-            <p class="roster-empty-title">
-              {t("没有公开展示角色", "No public characters")}
-            </p>
-            <p class="roster-empty-detail">
-              {t(
-                "该账号没有公开展示角色，或没有开启角色展柜。",
-                "This account has no public showcase characters."
-              )}
-            </p>
-          </div>
-        </Show>
+          <Show when={loading() && !result()}>
+            <div class="roster-state" role="status">
+              <span class="roster-spinner" aria-hidden="true" />
+              {t("正在读取角色展柜…", "Loading character showcase…")}
+            </div>
+          </Show>
 
-        <Show when={archiveLoaded() && result() && characters().length > 0}>
-          <Show
-            when={selectedCharacter()}
-            fallback={
-              <>
-                <div class="roster-grid">
-                  <For each={characters()}>
-                    {character => (
-                      <RosterCard
-                        game={props.game}
-                        character={character}
-                        chinese={props.chinese}
-                        constellationLabel={constellationLabel()}
-                        itemNoun={itemNoun()}
-                        gradeText={gradeText(character.grade)}
-                        onOpen={() => setSelectedCharacterId(character.id)}
-                      />
+          <Show when={!loading() && !error() && !result()}>
+            <div class="roster-state roster-state--empty">
+              <p class="roster-empty-title">
+                {accounts().length
+                  ? t("输入 UID 查询", "Enter a UID")
+                  : t("未找到 UID", "No UID found")}
+              </p>
+              <p class="roster-empty-detail">
+                {accounts().length
+                  ? t(
+                      "在上方输入 9-10 位 UID 后点击查询。",
+                      "Enter a 9-10 digit UID above and press Check."
+                    )
+                  : t(
+                      "抽卡记录中没有 UID。请在上方手动输入 9-10 位 UID，或先在抽卡分析中读取记录。",
+                      "No UID in pull history. Enter a 9-10 digit UID above, or read pull history first."
                     )}
-                  </For>
-                </div>
-                <p class="roster-note">
-                  {t(
-                    "点击角色查看武器、技能和装备详情。评分按等级、阶数、武器、技能和装备等级估算，仅供参考。",
-                    "Select a character for weapon, skill, and gear details. Score is a local estimate based on level, upgrades, weapon, skills, and gear."
-                  )}
-                </p>
-              </>
-            }
-          >
-            {character => (
-              <RosterDetail
-                game={props.game}
-                character={character()}
-                chinese={props.chinese}
-                constellationLabel={constellationLabel()}
-                itemNoun={itemNoun()}
-                gradeText={gradeText(character().grade)}
-                onBack={() => setSelectedCharacterId(undefined)}
-              />
-            )}
+              </p>
+              <Show when={accounts().length === 0}>
+                <AppModalButton variant="secondary" onClick={props.onOpenPulls}>
+                  {t("打开抽卡分析", "Open pull analysis")}
+                </AppModalButton>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={error()}>
+            <div class="roster-state roster-state--empty">
+              <p class="roster-empty-title">
+                {error() === "invalid-uid"
+                  ? t("UID 不正确", "Invalid UID")
+                  : t("读取失败", "Could not load")}
+              </p>
+              <p class="roster-empty-detail">
+                {errorText(error() ?? "invalid")}
+              </p>
+              <Show when={error() !== "invalid-uid"}>
+                <AppModalButton
+                  variant="secondary"
+                  disabled={loading()}
+                  onClick={() => queryUid(uidInput(), true)}
+                >
+                  {t("重试", "Retry")}
+                </AppModalButton>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={!error() && result() && characters().length === 0}>
+            <div class="roster-state roster-state--empty">
+              <p class="roster-empty-title">
+                {t("没有公开展示角色", "No public characters")}
+              </p>
+              <p class="roster-empty-detail">
+                {t(
+                  "该账号没有公开展示角色，或没有开启角色展柜。",
+                  "This account has no public showcase characters."
+                )}
+              </p>
+            </div>
+          </Show>
+
+          <Show when={!error() && result() && characters().length > 0}>
+            <Show
+              when={selectedCharacter()}
+              fallback={
+                <>
+                  <div class="roster-grid">
+                    <For each={characters()}>
+                      {character => (
+                        <RosterCard
+                          game={props.game}
+                          character={character}
+                          chinese={props.chinese}
+                          constellationLabel={constellationLabel()}
+                          itemNoun={itemNoun()}
+                          gradeText={gradeText(character.grade)}
+                          onOpen={() => setSelectedCharacterId(character.id)}
+                        />
+                      )}
+                    </For>
+                  </div>
+                  <p class="roster-note">
+                    {t(
+                      "点击角色查看武器、技能和装备详情。评分按等级、阶数、武器、技能和装备等级估算，仅供参考。",
+                      "Select a character for weapon, skill, and gear details. Score is a local estimate based on level, upgrades, weapon, skills, and gear."
+                    )}
+                  </p>
+                </>
+              }
+            >
+              {character => (
+                <RosterDetail
+                  game={props.game}
+                  character={character()}
+                  chinese={props.chinese}
+                  constellationLabel={constellationLabel()}
+                  itemNoun={itemNoun()}
+                  gradeText={gradeText(character().grade)}
+                  onBack={() => setSelectedCharacterId(undefined)}
+                />
+              )}
+            </Show>
           </Show>
         </Show>
       </div>
@@ -358,14 +562,14 @@ function RosterAvatar(props: {
     setPortrait(undefined);
     if (!pending) return;
     let alive = true;
+    onCleanup(() => {
+      alive = false;
+    });
     void pending
       .then(url => {
         if (alive) setPortrait(url);
       })
       .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
   });
 
   const initial = () => props.name.slice(0, 1) || "?";
@@ -384,6 +588,57 @@ function RosterAvatar(props: {
       }
     >
       {url => <img class={classes()} src={url()} alt="" />}
+    </Show>
+  );
+}
+
+function RosterItemImage(props: {
+  game: RosterGame;
+  icon?: string;
+  name: string;
+  small?: boolean;
+  large?: boolean;
+}) {
+  const [portrait, setPortrait] = createSignal<string>();
+
+  createEffect(() => {
+    const icon = props.icon;
+    if (!icon || props.game === "nap") {
+      setPortrait(undefined);
+      return;
+    }
+    const pending =
+      props.game === "hk4e"
+        ? readCachedHk4ePortrait(icon)
+        : readCachedHkrpgPortrait(icon);
+    setPortrait(undefined);
+    if (!pending) return;
+    let alive = true;
+    onCleanup(() => {
+      alive = false;
+    });
+    void pending
+      .then(url => {
+        if (alive) setPortrait(url);
+      })
+      .catch(() => undefined);
+  });
+
+  const classes = () =>
+    `roster-item-icon${props.small ? " roster-item-icon--small" : ""}${
+      props.large ? " roster-item-icon--large" : ""
+    }`;
+
+  return (
+    <Show
+      when={portrait()}
+      fallback={
+        <span class={`${classes()} roster-item-icon--fallback`}>
+          <RosterSlotIcon icon={props.icon || "weapon"} label={props.name} />
+        </span>
+      }
+    >
+      {url => <img class={classes()} src={url()} alt="" title={props.name} />}
     </Show>
   );
 }
@@ -428,7 +683,9 @@ function RosterCard(props: {
             </Show>
           </span>
         </div>
-        <span class="roster-score">{props.character.score}</span>
+        <span class="roster-score" data-tone={props.character.grade}>
+          {props.character.score}
+        </span>
       </div>
 
       <div class="roster-tags">
@@ -437,7 +694,7 @@ function RosterCard(props: {
           {props.constellationLabel} {props.character.constellation}
         </span>
         <Show when={props.character.element}>
-          <span>{props.character.element}</span>
+          <RosterElementBadge element={props.character.element} />
         </Show>
         <Show when={props.character.specialty}>
           <span>{props.character.specialty}</span>
@@ -446,10 +703,18 @@ function RosterCard(props: {
 
       <Show when={props.character.weapon}>
         {weapon => (
-          <p class="roster-line">
+          <p class="roster-line roster-line--weapon">
             <span>{t("武器", "Weapon")}</span>
-            {weapon().name} · Lv.{weapon().level} · {t("精", "R")}
-            {weapon().refinement}
+            <RosterItemImage
+              game={props.game}
+              icon={weapon().icon}
+              name={weapon().name}
+              small
+            />
+            <span class="roster-line-text">
+              {weapon().name} · Lv.{weapon().level} · {t("精", "R")}
+              {weapon().refinement}
+            </span>
           </p>
         )}
       </Show>
@@ -475,10 +740,16 @@ function RosterCard(props: {
       </Show>
 
       <div class="roster-score-row">
-        <div class="roster-score-track" aria-hidden="true">
+        <div
+          class="roster-score-track"
+          data-tone={props.character.grade}
+          aria-hidden="true"
+        >
           <span style={{ width: `${props.character.score}%` }} />
         </div>
-        <span class="roster-grade">{props.gradeText}</span>
+        <span class="roster-grade" data-tone={props.character.grade}>
+          {props.gradeText}
+        </span>
       </div>
       <span class="roster-card-more">{t("查看详情", "View details")} →</span>
     </button>
@@ -510,7 +781,9 @@ function RosterDetail(props: {
         <button class="roster-back" type="button" onClick={props.onBack}>
           ← {t("返回角色列表", "Back to roster")}
         </button>
-        <span class="roster-grade">{props.gradeText}</span>
+        <span class="roster-grade" data-tone={character().grade}>
+          {props.gradeText}
+        </span>
       </div>
 
       <div class="roster-detail-head">
@@ -541,7 +814,7 @@ function RosterDetail(props: {
               {character().constellationMax}
             </span>
             <Show when={character().element}>
-              <span>{character().element}</span>
+              <RosterElementBadge element={character().element} />
             </Show>
             <Show when={character().specialty}>
               <span>{character().specialty}</span>
@@ -549,8 +822,14 @@ function RosterDetail(props: {
           </div>
         </div>
         <div class="roster-detail-score">
-          <span class="roster-score">{character().score}</span>
-          <div class="roster-score-track" aria-hidden="true">
+          <span class="roster-score" data-tone={character().grade}>
+            {character().score}
+          </span>
+          <div
+            class="roster-score-track"
+            data-tone={character().grade}
+            aria-hidden="true"
+          >
             <span style={{ width: `${character().score}%` }} />
           </div>
         </div>
@@ -568,30 +847,38 @@ function RosterDetail(props: {
             }
           >
             {weapon => (
-              <div class="roster-detail-card">
-                <div class="roster-detail-card-head">
-                  <strong>{weapon().name}</strong>
-                  <span>
-                    Lv.{weapon().level}
-                    <Show when={weapon().maxLevel}>
-                      {max => <> / {max()}</>}
-                    </Show>{" "}
-                    · {t("精", "R")}
-                    {weapon().refinement}
-                  </span>
+              <div class="roster-detail-card roster-weapon-card">
+                <RosterItemImage
+                  game={props.game}
+                  icon={weapon().icon}
+                  name={weapon().name}
+                  large
+                />
+                <div class="roster-weapon-body">
+                  <div class="roster-detail-card-head">
+                    <strong>{weapon().name}</strong>
+                    <span>
+                      Lv.{weapon().level}
+                      <Show when={weapon().maxLevel}>
+                        {max => <> / {max()}</>}
+                      </Show>{" "}
+                      · {t("精", "R")}
+                      {weapon().refinement}
+                    </span>
+                  </div>
+                  <Show when={weapon().stats?.length}>
+                    <dl class="roster-stat-list">
+                      <For each={weapon().stats}>
+                        {stat => (
+                          <div>
+                            <dt>{stat.label}</dt>
+                            <dd>{stat.value}</dd>
+                          </div>
+                        )}
+                      </For>
+                    </dl>
+                  </Show>
                 </div>
-                <Show when={weapon().stats?.length}>
-                  <dl class="roster-stat-list">
-                    <For each={weapon().stats}>
-                      {stat => (
-                        <div>
-                          <dt>{stat.label}</dt>
-                          <dd>{stat.value}</dd>
-                        </div>
-                      )}
-                    </For>
-                  </dl>
-                </Show>
               </div>
             )}
           </Show>
@@ -671,11 +958,20 @@ function RosterDetail(props: {
               {artifact => (
                 <article class="roster-artifact">
                   <div class="roster-artifact-head">
-                    <strong>{artifact.slot ?? t("装备", "Gear")}</strong>
+                    <span class="roster-artifact-title">
+                      <RosterSlotIcon
+                        icon={artifact.icon}
+                        label={artifact.slot ?? t("装备", "Gear")}
+                      />
+                      <strong>{artifact.slot ?? t("装备", "Gear")}</strong>
+                    </span>
                     <span class="roster-artifact-head-meta">
                       <span>{artifactLevel(artifact.level)}</span>
                       <span
                         class="roster-artifact-score"
+                        data-tone={scoreTone(
+                          artifact.score ?? calculateArtifactScore(artifact)
+                        )}
                         title={t("单件评分", "Piece score")}
                       >
                         {t("评分", "Score")}{" "}
