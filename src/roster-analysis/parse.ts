@@ -1,25 +1,23 @@
+import { hk4eArtifactSet } from "../pull-analysis/hk4e-artifacts";
 import {
   initialCatalog,
   type CatalogItem,
 } from "../pull-analysis/hk4e-catalog";
 import { hk4eElements } from "./hk4e-elements";
 import { napAgents, napDiscs, napProperties, napWeapons } from "./nap-catalog";
-import {
-  calculateArtifactScore,
-  calculateScore,
-  clamp,
-  gradeFor,
-  type ScoreInput,
-} from "./score";
+import { clamp, finalizeRosterCharacter, inferStatKey } from "./score";
 import {
   RosterError,
   type RosterArtifact,
+  type RosterArtifactSlotKey,
   type RosterCharacter,
   type RosterGame,
   type RosterProfile,
   type RosterResult,
+  type RosterSetBonus,
   type RosterSkill,
   type RosterStat,
+  type RosterStatKey,
   type RosterWeapon,
 } from "./types";
 
@@ -64,34 +62,87 @@ function formatNumber(value: number) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-function withArtifactScore(
-  artifact: Omit<RosterArtifact, "score">
-): RosterArtifact {
-  return { ...artifact, score: calculateArtifactScore(artifact) };
-}
-
-const hk4ePropertyMeta: Record<string, { label: string; percent?: boolean }> = {
-  FIGHT_PROP_BASE_ATTACK: { label: "基础攻击力" },
-  FIGHT_PROP_HP: { label: "生命值" },
-  FIGHT_PROP_HP_PERCENT: { label: "生命值", percent: true },
-  FIGHT_PROP_ATTACK: { label: "攻击力" },
-  FIGHT_PROP_ATTACK_PERCENT: { label: "攻击力", percent: true },
-  FIGHT_PROP_DEFENSE: { label: "防御力" },
-  FIGHT_PROP_DEFENSE_PERCENT: { label: "防御力", percent: true },
-  FIGHT_PROP_CRITICAL: { label: "暴击率", percent: true },
-  FIGHT_PROP_CRITICAL_HURT: { label: "暴击伤害", percent: true },
-  FIGHT_PROP_CHARGE_EFFICIENCY: { label: "元素充能效率", percent: true },
-  FIGHT_PROP_ELEMENT_MASTERY: { label: "元素精通" },
-  FIGHT_PROP_HEAL_ADD: { label: "治疗加成", percent: true },
-  FIGHT_PROP_SHIELD_COST_MINUS_RATIO: { label: "护盾强效", percent: true },
-  FIGHT_PROP_WATER_ADD_HURT: { label: "水元素伤害加成", percent: true },
-  FIGHT_PROP_FIRE_ADD_HURT: { label: "火元素伤害加成", percent: true },
-  FIGHT_PROP_ICE_ADD_HURT: { label: "冰元素伤害加成", percent: true },
-  FIGHT_PROP_ELEC_ADD_HURT: { label: "雷元素伤害加成", percent: true },
-  FIGHT_PROP_WIND_ADD_HURT: { label: "风元素伤害加成", percent: true },
-  FIGHT_PROP_ROCK_ADD_HURT: { label: "岩元素伤害加成", percent: true },
-  FIGHT_PROP_GRASS_ADD_HURT: { label: "草元素伤害加成", percent: true },
-  FIGHT_PROP_PHYSICAL_ADD_HURT: { label: "物理伤害加成", percent: true },
+const hk4ePropertyMeta: Record<
+  string,
+  { label: string; percent?: boolean; key: RosterStatKey }
+> = {
+  FIGHT_PROP_BASE_ATTACK: { label: "基础攻击力", key: "atk" },
+  FIGHT_PROP_HP: { label: "生命值", key: "hp" },
+  FIGHT_PROP_HP_PERCENT: { label: "生命值", percent: true, key: "hpPercent" },
+  FIGHT_PROP_ATTACK: { label: "攻击力", key: "atk" },
+  FIGHT_PROP_ATTACK_PERCENT: {
+    label: "攻击力",
+    percent: true,
+    key: "atkPercent",
+  },
+  FIGHT_PROP_DEFENSE: { label: "防御力", key: "def" },
+  FIGHT_PROP_DEFENSE_PERCENT: {
+    label: "防御力",
+    percent: true,
+    key: "defPercent",
+  },
+  FIGHT_PROP_CRITICAL: { label: "暴击率", percent: true, key: "critRate" },
+  FIGHT_PROP_CRITICAL_HURT: {
+    label: "暴击伤害",
+    percent: true,
+    key: "critDmg",
+  },
+  FIGHT_PROP_CHARGE_EFFICIENCY: {
+    label: "元素充能效率",
+    percent: true,
+    key: "energyRecharge",
+  },
+  FIGHT_PROP_ELEMENT_MASTERY: { label: "元素精通", key: "elementalMastery" },
+  FIGHT_PROP_HEAL_ADD: {
+    label: "治疗加成",
+    percent: true,
+    key: "healingBonus",
+  },
+  FIGHT_PROP_SHIELD_COST_MINUS_RATIO: {
+    label: "护盾强效",
+    percent: true,
+    key: "other",
+  },
+  FIGHT_PROP_WATER_ADD_HURT: {
+    label: "水元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_FIRE_ADD_HURT: {
+    label: "火元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_ICE_ADD_HURT: {
+    label: "冰元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_ELEC_ADD_HURT: {
+    label: "雷元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_WIND_ADD_HURT: {
+    label: "风元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_ROCK_ADD_HURT: {
+    label: "岩元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_GRASS_ADD_HURT: {
+    label: "草元素伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
+  FIGHT_PROP_PHYSICAL_ADD_HURT: {
+    label: "物理伤害加成",
+    percent: true,
+    key: "dmgBonus",
+  },
 };
 
 function hk4eStat(propertyId: unknown, value: unknown): RosterStat | undefined {
@@ -100,9 +151,13 @@ function hk4eStat(propertyId: unknown, value: unknown): RosterStat | undefined {
   if (!id || numericValue === undefined) return undefined;
   const meta = hk4ePropertyMeta[id];
   const label = meta?.label ?? id.replace(/^FIGHT_PROP_/, "");
+  const percent = Boolean(meta?.percent);
   return {
+    key: meta?.key ?? inferStatKey(label, percent),
     label,
-    value: formatNumber(numericValue) + (meta?.percent ? "%" : ""),
+    value: formatNumber(numericValue) + (percent ? "%" : ""),
+    rawValue: numericValue,
+    percent,
   };
 }
 
@@ -114,7 +169,7 @@ const hk4eSlotLabels: Record<string, string> = {
   EQUIP_DRESS: "理之冠",
 };
 
-const hk4eSlotIcons: Record<string, string> = {
+const hk4eSlotIcons: Record<string, RosterArtifactSlotKey> = {
   EQUIP_BRACER: "flower",
   EQUIP_NECKLACE: "plume",
   EQUIP_SHOES: "sands",
@@ -144,7 +199,27 @@ function affixStat(value: unknown): RosterStat | undefined {
   const affix = record(value);
   const label = text(affix?.name);
   const display = text(affix?.display);
-  return label && display ? { label, value: display } : undefined;
+  if (!label || !display) return undefined;
+  const percent = Boolean(affix?.percent ?? display.includes("%"));
+  const raw = numeric(affix?.value);
+  const displayNumber = numeric(display.replace("%", ""));
+  const rawValue =
+    raw !== undefined
+      ? percent && Math.abs(raw) <= 1
+        ? raw * 100
+        : raw
+      : displayNumber;
+  const rollsValue = numeric(affix?.count);
+  return {
+    key: inferStatKey(label, percent),
+    label,
+    value: display,
+    ...(rawValue === undefined ? {} : { rawValue }),
+    percent,
+    ...(rollsValue !== undefined && rollsValue > 0
+      ? { rolls: rollsValue }
+      : {}),
+  };
 }
 
 function optional<T extends object, K extends string, V>(
@@ -154,14 +229,6 @@ function optional<T extends object, K extends string, V>(
 ): T & Partial<Record<K, V>> {
   if (value === undefined) return target;
   return { ...target, [key]: value };
-}
-
-function scored(
-  character: Omit<RosterCharacter, "score" | "grade">,
-  input: ScoreInput
-): RosterCharacter {
-  const score = calculateScore(input);
-  return { ...character, score, grade: gradeFor(score) };
 }
 
 function sortCharacters(characters: RosterCharacter[]) {
@@ -239,26 +306,71 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
         .filter((stat): stat is RosterStat => Boolean(stat));
       const rarityValue = numeric(flat?.rankLevel);
       const equipType = text(flat?.equipType) ?? "";
-      artifacts.push(
-        withArtifactScore({
-          slot: hk4eSlotLabels[equipType],
-          ...(hk4eSlotIcons[equipType]
-            ? { icon: `slot:${hk4eSlotIcons[equipType]}` }
-            : {}),
-          level: reliquaryLevel,
-          maxLevel: 20,
-          ...(rarityValue === undefined
-            ? {}
-            : { rarity: Math.trunc(rarityValue) }),
-          ...(mainStat ? { mainStat } : {}),
-          ...(subStats.length ? { subStats } : {}),
-        })
-      );
+      const slotKey = hk4eSlotIcons[equipType];
+      const setIdValue = numeric(flat?.setId) ?? numeric(equip.setId);
+      const setId =
+        setIdValue !== undefined && setIdValue > 0
+          ? String(Math.trunc(setIdValue))
+          : undefined;
+      const setMeta = hk4eArtifactSet(setId);
+      let icon = text(flat?.icon);
+      if (icon && !/\.png$/i.test(icon)) icon = `${icon}.png`;
+      const pieceName =
+        setMeta && slotKey ? setMeta.pieces[slotKey as "flower"] : undefined;
+      artifacts.push({
+        ...(slotKey ? { slotKey } : {}),
+        slot: hk4eSlotLabels[equipType],
+        ...(icon ? { icon } : {}),
+        ...(setId ? { setId } : {}),
+        ...(pieceName ? { name: pieceName } : {}),
+        ...(setMeta?.name ? { setName: setMeta.name } : {}),
+        ...(text(flat?.setName) ? { setName: text(flat?.setName) } : {}),
+        level: reliquaryLevel,
+        maxLevel: 20,
+        ...(rarityValue === undefined
+          ? {}
+          : { rarity: Math.trunc(rarityValue) }),
+        ...(mainStat ? { mainStat } : {}),
+        ...(subStats.length ? { subStats } : {}),
+      });
       itemLevels.push(reliquaryLevel);
     }
   }
 
   const rarity = numeric(catalogItem?.rank);
+  const setGroups = new Map<
+    string,
+    { count: number; setId?: string; setName: string }
+  >();
+  for (const artifact of artifacts) {
+    const name = artifact.setName?.trim();
+    if (!name) continue;
+    const current = setGroups.get(name);
+    if (current) current.count++;
+    else
+      setGroups.set(name, { count: 1, setId: artifact.setId, setName: name });
+  }
+  const setBonuses: RosterSetBonus[] = [...setGroups.values()]
+    .filter(group => group.count >= 2)
+    .map(group => {
+      const meta = hk4eArtifactSet(group.setId);
+      return {
+        name: group.setName,
+        count: group.count,
+        ...(meta?.twoPiece ? { twoPiece: meta.twoPiece } : {}),
+        ...(meta?.fourPiece ? { fourPiece: meta.fourPiece } : {}),
+        ...(group.count >= 4
+          ? meta?.fourPiece
+            ? { activeDescription: meta.fourPiece }
+            : {}
+          : meta?.twoPiece
+          ? { activeDescription: meta.twoPiece }
+          : {}),
+      };
+    });
+  const setOrder = [...setGroups.values()]
+    .sort((left, right) => right.count - left.count)
+    .map(group => group.setName);
   const base = {
     id,
     name: catalogItem?.name ?? `#${id}`,
@@ -278,23 +390,10 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
     itemLevels,
     itemMax: 20,
     artifacts,
+    ...(setOrder.length ? { itemSet: setOrder.slice(0, 2).join(" · ") } : {}),
+    ...(setBonuses.length ? { setBonuses } : {}),
   };
-  return scored(base, {
-    level,
-    levelMax: 90,
-    constellation,
-    constellationMax: 6,
-    weapon: weapon && {
-      level: weapon.level,
-      levelMax: 90,
-      refinement: weapon.refinement,
-      refinementMax: 5,
-    },
-    itemLevels,
-    itemMax: 20,
-    skillLevels,
-    skillMax: 10,
-  });
+  return finalizeRosterCharacter("hk4e", base);
 }
 
 export function parseHk4eShowcase(raw: unknown, uid: string): RosterResult {
@@ -411,26 +510,74 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
       .map(affixStat)
       .filter((stat): stat is RosterStat => Boolean(stat));
     const slotType = integer(item.type, 0);
-    return withArtifactScore({
+    const setId = text(item.set_id);
+    let icon = text(item.icon);
+    if (!icon && setId && slotType >= 1 && slotType <= 6) {
+      icon = `icon/relic/${setId}_${slotType - 1}.png`;
+    }
+    const slotKey = hkrpgSlotIcons[slotType] as
+      | RosterArtifactSlotKey
+      | undefined;
+    return {
+      ...(slotKey ? { slotKey } : {}),
+      ...(slotType >= 1 ? { slotNumber: slotType } : {}),
       slot: hkrpgSlotLabels[slotType],
-      ...(hkrpgSlotIcons[slotType]
-        ? { icon: `slot:${hkrpgSlotIcons[slotType]}` }
-        : {}),
+      ...(icon ? { icon } : {}),
+      ...(text(item.id) ? { itemId: text(item.id) } : {}),
       name: text(item.name),
       setName: text(item.set_name),
+      ...(setId ? { setId } : {}),
       level: clamp(integer(item.level, 0), 0, 15),
       maxLevel: 15,
       ...(rarity === undefined ? {} : { rarity: Math.trunc(rarity) }),
       ...(mainStat ? { mainStat } : {}),
       ...(subStats.length ? { subStats } : {}),
-    });
+    };
   });
   const itemLevels = artifacts.map(artifact => artifact.level);
-  const setNames = list(character.relic_sets)
-    .map(record)
-    .map(item => item && text(item.name))
-    .filter((name): name is string => Boolean(name));
-  const uniqueSets = [...new Set(setNames)];
+  const setGroups = new Map<
+    string,
+    { count: number; twoPiece?: string; fourPiece?: string }
+  >();
+  for (const entry of list(character.relic_sets)) {
+    const set = record(entry);
+    const name = text(set?.name);
+    const count = integer(set?.num, 0);
+    if (!name || count <= 0) continue;
+    const current = setGroups.get(name) ?? { count: 0 };
+    current.count = Math.max(current.count, count);
+    const description = text(set?.desc);
+    if (count >= 4) {
+      if (description) current.fourPiece = description;
+    } else if (count >= 2 && description && !current.twoPiece) {
+      current.twoPiece = description;
+    }
+    setGroups.set(name, current);
+  }
+  for (const artifact of artifacts) {
+    const name = artifact.setName?.trim();
+    if (!name || setGroups.has(name)) continue;
+    setGroups.set(name, { count: 1 });
+  }
+  const setBonuses: RosterSetBonus[] = [...setGroups.entries()]
+    .filter(([, group]) => group.count >= 2)
+    .map(([name, group]) => ({
+      name,
+      count: group.count,
+      ...(group.twoPiece ? { twoPiece: group.twoPiece } : {}),
+      ...(group.fourPiece ? { fourPiece: group.fourPiece } : {}),
+      ...(group.count >= 4
+        ? group.fourPiece ?? group.twoPiece
+          ? { activeDescription: group.fourPiece ?? group.twoPiece }
+          : {}
+        : group.twoPiece
+        ? { activeDescription: group.twoPiece }
+        : {}),
+    }));
+  const setOrder = [...setGroups.entries()]
+    .filter(([, group]) => group.count > 0)
+    .sort((left, right) => right[1].count - left[1].count)
+    .map(([name]) => name);
 
   const base = {
     id: slug,
@@ -451,26 +598,10 @@ function parseHkrpgCharacter(value: unknown): RosterCharacter | undefined {
     itemLevels,
     itemMax: 15,
     artifacts,
-    ...(uniqueSets.length
-      ? { itemSet: uniqueSets.slice(0, 2).join(" · ") }
-      : {}),
+    ...(setOrder.length ? { itemSet: setOrder.slice(0, 2).join(" · ") } : {}),
+    ...(setBonuses.length ? { setBonuses } : {}),
   };
-  return scored(base, {
-    level,
-    levelMax: 80,
-    constellation,
-    constellationMax: 6,
-    weapon: weapon && {
-      level: weapon.level,
-      levelMax: 80,
-      refinement: weapon.refinement,
-      refinementMax: 5,
-    },
-    itemLevels,
-    itemMax: 15,
-    skillLevels: base.skills,
-    skillMax: 10,
-  });
+  return finalizeRosterCharacter("hkrpg", base);
 }
 
 export function parseHkrpgShowcase(raw: unknown, uid: string): RosterResult {
@@ -514,8 +645,11 @@ function napPropertyStat(value: unknown): RosterStat | undefined {
   if (!meta || propertyValue === undefined) return undefined;
   const displayValue = meta.percent ? propertyValue / 100 : propertyValue;
   return {
+    key: inferStatKey(meta.name, meta.percent),
     label: meta.name,
     value: `${formatNumber(displayValue)}${meta.percent ? "%" : ""}`,
+    rawValue: displayValue,
+    percent: meta.percent,
   };
 }
 
@@ -559,19 +693,34 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
         .map(napPropertyStat)
         .filter((stat): stat is RosterStat => Boolean(stat));
       const slotNumber = integer(equipped?.Slot, 0) || index + 1;
-      return withArtifactScore({
+      return {
+        slotKey: "disc" as const,
+        slotNumber,
         slot: `驱动盘 ${slotNumber}`,
         icon: "disc",
+        ...(discId > 0 ? { itemId: String(discId) } : {}),
         ...(discMeta ? { setName: discMeta.setName } : {}),
         level: clamp(integer(disc.Level, 0), 0, 15),
         maxLevel: 15,
         ...(discMeta ? { rarity: discMeta.rarity } : {}),
         ...(mainStat ? { mainStat } : {}),
         ...(subStats.length ? { subStats } : {}),
-      });
+      };
     })
     .filter((artifact): artifact is RosterArtifact => Boolean(artifact));
   const itemLevels = artifacts.map(artifact => artifact.level);
+  const napSetGroups = new Map<string, number>();
+  for (const artifact of artifacts) {
+    const name = artifact.setName?.trim();
+    if (!name) continue;
+    napSetGroups.set(name, (napSetGroups.get(name) ?? 0) + 1);
+  }
+  const setBonuses: RosterSetBonus[] = [...napSetGroups.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([name, count]) => ({ name, count }));
+  const napSetOrder = [...napSetGroups.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .map(([name]) => name);
 
   const skillEntries = list(agent.SkillLevelList)
     .map(entry => record(entry))
@@ -594,6 +743,7 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
   const base = {
     id: slug,
     name: meta?.name ?? `#${slug}`,
+    icon: slug,
     ...(meta ? { rarity: meta.rarity } : {}),
     ...(napRarityLabel(meta?.rarity)
       ? { rarityLabel: napRarityLabel(meta?.rarity) }
@@ -613,23 +763,17 @@ function parseNapCharacter(value: unknown): RosterCharacter | undefined {
     itemLevels,
     itemMax: 15,
     artifacts,
+    ...(napSetOrder.length
+      ? {
+          itemSet: napSetOrder
+            .slice(0, 2)
+            .map(name => `${name} ×${napSetGroups.get(name) ?? 1}`)
+            .join(" · "),
+        }
+      : {}),
+    ...(setBonuses.length ? { setBonuses } : {}),
   };
-  return scored(base, {
-    level,
-    levelMax: 60,
-    constellation,
-    constellationMax: 6,
-    weapon: weapon && {
-      level: weapon.level,
-      levelMax: 60,
-      refinement: weapon.refinement,
-      refinementMax: 5,
-    },
-    itemLevels,
-    itemMax: 15,
-    skillLevels,
-    skillMax: 12,
-  });
+  return finalizeRosterCharacter("nap", base);
 }
 
 export function parseNapShowcase(raw: unknown, uid: string): RosterResult {

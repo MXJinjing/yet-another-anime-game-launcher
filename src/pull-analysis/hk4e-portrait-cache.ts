@@ -18,14 +18,21 @@ import {
   maxIconBytes,
 } from "./icon-cache";
 import { readGachaArchive } from "./local";
-import { hk4eWikiKind, resolveWikiIcon } from "./wiki-catalog";
+import { hk4eArtifactSet } from "./hk4e-artifacts";
+import {
+  hk4eWikiKind,
+  resolveWikiArtifactSet,
+  resolveWikiIcon,
+  type WikiArtifactSlot,
+} from "./wiki-catalog";
 
 const cacheDir = "pull-analysis-hk4e-portraits";
 const images = new Map<string, Promise<string | undefined>>();
 const downloads = new Map<string, Promise<ArrayBuffer | undefined>>();
 type PortraitSource =
   | { type: "icon"; file: string }
-  | { type: "wiki"; itemId: string; name?: string; lang?: string };
+  | { type: "wiki"; itemId: string; name?: string; lang?: string }
+  | { type: "artifact"; setId: string; slot: WikiArtifactSlot; lang?: string };
 type PortraitRequest = {
   cacheKey: string;
   source: PortraitSource;
@@ -98,6 +105,20 @@ async function downloadRequest(request: PortraitRequest) {
   const path = `${cacheDir}/${request.cacheKey}`;
   const pending = `${path}.${crypto.randomUUID()}.tmp`;
   try {
+    if (request.source.type === "artifact") {
+      const { setId, slot, lang } = request.source;
+      const set = hk4eArtifactSet(setId);
+      if (!set) return;
+      const entry = await resolveWikiArtifactSet("hk4e", set.name, lang).catch(
+        () => undefined
+      );
+      const wikiURL = entry?.slotIcons?.[slot];
+      if (!wikiURL) return;
+      const data = await fetchIconWithCurl(wikiURL, pending);
+      if (!data) return;
+      await cacheImage(path, pending);
+      return data;
+    }
     if (request.source.type === "icon") {
       const { file } = request.source;
       const primary = await fetchPortrait(file);
@@ -237,11 +258,27 @@ export function maintainHk4ePortraits() {
 
 export function readCachedHk4ePortrait(
   icon?: string,
-  options: { itemId?: string; name?: string; lang?: string } = {}
+  options: {
+    itemId?: string;
+    name?: string;
+    lang?: string;
+    artifactSetId?: string;
+    artifactSlot?: WikiArtifactSlot;
+  } = {}
 ) {
   let request: PortraitRequest | undefined;
   const file = icon ? hk4eIconFile(icon) : undefined;
-  if (file) {
+  if (file && options.artifactSetId && options.artifactSlot) {
+    request = {
+      cacheKey: file,
+      source: {
+        type: "artifact",
+        setId: options.artifactSetId,
+        slot: options.artifactSlot,
+        lang: options.lang,
+      },
+    };
+  } else if (file) {
     request = { cacheKey: file, source: { type: "icon", file } };
   } else if (options.itemId && hk4eWikiKind(options.itemId)) {
     request = {

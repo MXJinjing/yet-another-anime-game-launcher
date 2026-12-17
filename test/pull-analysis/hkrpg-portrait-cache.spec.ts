@@ -41,7 +41,7 @@ vi.mock("@src/constants/yaaglm-config.secret.json", () => ({
       hkrpg: {
         api: "https://sg-wiki-api.example.test/wapi/hkrpg-list",
         app: "hsr",
-        menus: { character: "104", light_cone: "107" },
+        menus: { character: "104", light_cone: "107", artifact: "108" },
       },
     },
   },
@@ -347,5 +347,57 @@ describe("hkrpg portrait cache", () => {
     ).resolves.toBe("blob:icon");
     expect(exec).not.toHaveBeenCalled();
     expect(exec2).not.toHaveBeenCalled();
+  });
+  it("resolves relic icons from the artifact set wiki page and caches them", async () => {
+    const { buffers } = await setupFiles();
+    const listIcons = [
+      "https://upload-static.example.test/relic1.png",
+      "https://upload-static.example.test/relic2.png",
+    ];
+    vi.mocked(exec).mockResolvedValue(
+      response({
+        retcode: 0,
+        data: {
+          list: [
+            {
+              name: "测试遗器",
+              icon_url: "https://upload-static.example.test/relic-set.png",
+              display_field: { set_icon_url_list: JSON.stringify(listIcons) },
+            },
+          ],
+          total: "1",
+        },
+      })
+    );
+    vi.mocked(exec2).mockImplementation(async parts => {
+      const args = parts.map(String);
+      buffers.set(args[args.indexOf("--output") + 1], png);
+      return success;
+    });
+    const { readCachedHkrpgRelicPortrait } = await import(
+      "../../src/pull-analysis/hkrpg-portrait-cache"
+    );
+
+    await expect(
+      readCachedHkrpgRelicPortrait("icon/relic/129_0.png", {
+        setName: "测试遗器",
+        slotNumber: 1,
+        lang: "zh-cn",
+      })
+    ).resolves.toBe("blob:icon");
+    await expect(
+      readCachedHkrpgRelicPortrait("icon/relic/130_5.png", {
+        setName: "测试遗器",
+        slotNumber: 6,
+        lang: "zh-cn",
+      })
+    ).resolves.toBe("blob:icon");
+    expect(vi.mocked(exec).mock.calls[0][0].map(String).join(" ")).toContain(
+      '"menu_id":"108"'
+    );
+    expect(vi.mocked(exec2).mock.calls[0][0]).toContain(listIcons[0]);
+    expect(vi.mocked(exec2).mock.calls[1][0]).toContain(listIcons[1]);
+    expect(buffers.get(`${root}/relic-icon-relic-129-0-png.img`)).toBe(png);
+    expect(buffers.get(`${root}/relic-icon-relic-130-5-png.img`)).toBe(png);
   });
 });
