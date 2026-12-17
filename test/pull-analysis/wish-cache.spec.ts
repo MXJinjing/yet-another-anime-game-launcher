@@ -94,6 +94,7 @@ testOnMac(
         rank_type: "5",
         time: "2026-11-22 11:00:00",
         name: "测试角色",
+        lang: "zh-cn",
       };
       writeFileSync(
         join(cache, "data_2"),
@@ -111,6 +112,7 @@ testOnMac(
       const reply = JSON.parse(output);
       expect(reply.state).toBe("ok");
       expect(reply.accounts[0].uid).toBe(row.uid);
+      expect(reply.accounts[0].lang).toBe("zh-cn");
       expect(reply.accounts[0].list).toHaveLength(1);
       expect(reply.accounts[0].list[0].gacha_type).toBe("1");
       expect(reply.accounts[0].list[0].uigf_gacha_type).toBe("1");

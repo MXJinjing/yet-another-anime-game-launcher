@@ -16,6 +16,7 @@ import { PullSettings } from "./pull-settings";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
 import { initialCatalog } from "./hk4e-catalog";
 import {
+  historyAccountLanguage,
   readGameHistory,
   type HistoryProgress,
   type HistoryReply,
@@ -268,7 +269,7 @@ export function PullAnalysisDialog(props: {
     const accounts = reply.accounts.map(account => ({
       uid: account.uid,
       timezone: uidTimezone(account.uid),
-      lang: "zh-cn",
+      lang: historyAccountLanguage(account.lang),
       sources: ["game"] as ("file" | "game")[],
       list: account.list.map(pull => ({
         ...pull,

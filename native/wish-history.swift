@@ -24,10 +24,15 @@ func digits(_ value: Any?) -> String? {
 struct History {
     var game: String = "hk4e"
     var byUID: [String: [String: [String: String]]] = [:]
+    var languageByUID: [String: String] = [:]
 
     var accounts: [Fields] {
         byUID.keys.sorted().map { uid in
-            ["uid": uid, "list": Array((byUID[uid] ?? [:]).values)]
+            var account: Fields = ["uid": uid, "list": Array((byUID[uid] ?? [:]).values)]
+            if let language = languageByUID[uid], !language.isEmpty {
+                account["lang"] = language
+            }
+            return account
         }
     }
 
@@ -55,6 +60,12 @@ struct History {
             }
             pull["item_id"] = digits(row["item_id"])
             pull["count"] = digits(row["count"])
+            if let language = row["lang"] as? String {
+                let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty, trimmed.utf8.count <= 32 {
+                    languageByUID[role] = trimmed
+                }
+            }
             batch.append(pull)
         }
         if let uid = batchUID, !batch.isEmpty {
