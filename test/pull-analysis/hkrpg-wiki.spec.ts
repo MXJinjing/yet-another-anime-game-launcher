@@ -12,11 +12,22 @@ vi.mock("@runtime/command-runner", () => ({
   exec: vi.fn(),
 }));
 vi.mock("@src/constants/yaaglm-config.secret.json", () => ({
-  hkrpgWiki: {
-    api: "https://wiki.example.test/wapi/get_entry_page_list",
+  wikiCatalog: {
     referer: "https://wiki.example.test/",
-    origin: "https://wiki.example.test",
     iconHosts: ["example.test"],
+    iconBases: {},
+    games: {
+      hk4e: {
+        api: "https://sg-wiki-api.example.test/wapi/hk4e-list",
+        app: "hk4e",
+        menus: { character: "2", weapon: "4" },
+      },
+      hkrpg: {
+        api: "https://sg-wiki-api.example.test/wapi/hkrpg-list",
+        app: "hsr",
+        menus: { character: "104", light_cone: "107" },
+      },
+    },
   },
 }));
 
@@ -25,9 +36,9 @@ const character = {
   icon_url:
     "https://act-upload.example.test/event-ugc-hoyowiki/2026/04/19/1506.png",
 };
-const lightCone = {
-  name: "欢迎来到银河城",
-  icon_url: "https://upload-static.example.test/hoyowiki/2026/04/19/23000.png",
+const weapon = {
+  name: "Staff of Homa",
+  icon_url: "https://upload-static.example.test/hoyowiki/2026/04/19/weapon.png",
 };
 
 function response(data: unknown) {
@@ -71,10 +82,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("hkrpg wiki catalog", () => {
+describe("shared wiki catalog", () => {
   it("matches names with punctuation differences and special forms", async () => {
-    const { matchHkrpgWikiEntry, normalizeHkrpgName } = await import(
-      "../../src/pull-analysis/hkrpg-wiki"
+    const { matchWikiEntry, normalizeWikiName } = await import(
+      "../../src/pull-analysis/wiki-catalog"
     );
     const entries = [
       { name: "三月七 - 存护", icon: "https://a.example.test/1.png" },
@@ -84,28 +95,24 @@ describe("hkrpg wiki catalog", () => {
       { name: "银狼", icon: "https://a.example.test/5.png" },
       { name: "银狼LV.999", icon: "https://a.example.test/6.png" },
     ];
-    expect(normalizeHkrpgName("丹恒•饮月")).toBe("丹恒饮月");
-    expect(
-      matchHkrpgWikiEntry(entries, "character", "1001", "三月七")?.name
-    ).toBe("三月七 - 存护");
-    expect(
-      matchHkrpgWikiEntry(entries, "character", "1224", "三月七")?.name
-    ).toBe("三月七•巡猎");
-    expect(
-      matchHkrpgWikiEntry(entries, "character", "1213", "丹恒·饮月")?.name
-    ).toBe("丹恒•饮月");
-    expect(
-      matchHkrpgWikiEntry(entries, "character", "1006", "银狼")?.name
-    ).toBe("银狼");
-    expect(
-      matchHkrpgWikiEntry(entries, "character", "1506", "银狼LV.999")?.name
-    ).toBe("银狼LV.999");
-    expect(
-      matchHkrpgWikiEntry(entries, "character", "9999", "1506")
-    ).toBeUndefined();
+    expect(normalizeWikiName("丹恒•饮月")).toBe("丹恒饮月");
+    expect(matchWikiEntry(entries, "hkrpg", "1001", "三月七")?.name).toBe(
+      "三月七 - 存护"
+    );
+    expect(matchWikiEntry(entries, "hkrpg", "1224", "三月七")?.name).toBe(
+      "三月七•巡猎"
+    );
+    expect(matchWikiEntry(entries, "hkrpg", "1213", "丹恒·饮月")?.name).toBe(
+      "丹恒•饮月"
+    );
+    expect(matchWikiEntry(entries, "hkrpg", "1006", "银狼")?.name).toBe("银狼");
+    expect(matchWikiEntry(entries, "hkrpg", "1506", "银狼LV.999")?.name).toBe(
+      "银狼LV.999"
+    );
+    expect(matchWikiEntry(entries, "hkrpg", "9999", "1506")).toBeUndefined();
   });
 
-  it("loads official pages, caches them, and resolves icon urls", async () => {
+  it("loads official pages with minimal headers and caches by item id", async () => {
     const files = setupFiles();
     let calls = 0;
     const filler = Array.from({ length: 49 }, (_, index) => ({
@@ -131,50 +138,188 @@ describe("hkrpg wiki catalog", () => {
               },
       });
     });
-    const { resolveHkrpgWikiIcon } = await import(
-      "../../src/pull-analysis/hkrpg-wiki"
+    const { CURRENT_YAAGL_VERSION } = await import(
+      "../../src/constants/version"
+    );
+    const { resolveWikiIcon } = await import(
+      "../../src/pull-analysis/wiki-catalog"
     );
 
-    await expect(resolveHkrpgWikiIcon("1506", "银狼LV.999")).resolves.toBe(
+    await expect(
+      resolveWikiIcon({
+        game: "hkrpg",
+        kind: "character",
+        itemId: "1506",
+        name: "银狼LV.999",
+        lang: "zh-cn",
+      })
+    ).resolves.toBe(character.icon_url);
+    expect(calls).toBe(2);
+    const request = vi.mocked(exec).mock.calls[0][0].map(String);
+    expect(request).toContain("x-rpc-wiki_app: hsr");
+    expect(request).toContain("x-rpc-language: zh-cn");
+    expect(request).toContain("Referer: https://wiki.example.test/");
+    expect(request).toContain(`Yaaglm/${CURRENT_YAAGL_VERSION}`);
+    expect(request.join(" ")).toContain('"menu_id":"104"');
+    expect(request.join(" ")).not.toContain("x-rpc-app_version");
+    expect(request.join(" ")).not.toContain("x-rpc-client_type");
+    expect(request.join(" ")).not.toContain("Origin:");
+    expect(request.join(" ")).not.toContain("--location");
+    expect(request.join(" ")).toContain("--proto-redir =https");
+    expect(request.join(" ")).not.toMatch(/Edg\/|Chrome\//);
+    expect(files.get("pull-analysis-hkrpg-wiki-icons.json")).toContain(
+      CURRENT_YAAGL_VERSION
+    );
+    expect(files.get("pull-analysis-hkrpg-wiki-icons.json")).toContain(
       character.icon_url
     );
-    expect(calls).toBe(2);
-    expect(vi.mocked(exec).mock.calls[0][0]).toContain("x-rpc-wiki_app: hsr");
-    expect(
-      vi
-        .mocked(exec)
-        .mock.calls[0][0].some(arg => String(arg).includes('"menu_id":"104"'))
-    ).toBe(true);
-    expect(files.get("pull-analysis-hkrpg-wiki-character.json")).toContain(
-      "银狼LV.999"
-    );
-    await expect(resolveHkrpgWikiIcon("1003", "姬子")).resolves.toBe(
-      "https://upload-static.example.test/2.png"
-    );
+    await expect(
+      resolveWikiIcon({
+        game: "hkrpg",
+        kind: "character",
+        itemId: "1003",
+        name: "姬子",
+        lang: "zh-cn",
+      })
+    ).resolves.toBe("https://upload-static.example.test/2.png");
     expect(calls).toBe(2);
   });
 
-  it("uses a stored catalog when the live service fails", async () => {
+  it("uses a stored item lookup when the live service fails", async () => {
+    const { CURRENT_YAAGL_VERSION } = await import(
+      "../../src/constants/version"
+    );
     setupFiles(
       new Map([
         [
-          "pull-analysis-hkrpg-wiki-light_cone.json",
+          "pull-analysis-hkrpg-wiki-icons.json",
           JSON.stringify({
             version: 1,
-            fetchedAt: Date.now(),
-            entries: [lightCone],
+            launcherVersion: CURRENT_YAAGL_VERSION,
+            entries: {
+              "23000": { kind: "light_cone", icon: character.icon_url },
+            },
           }),
         ],
       ])
     );
     vi.mocked(exec).mockRejectedValue(new Error("offline"));
-    const { resolveHkrpgWikiIcon } = await import(
-      "../../src/pull-analysis/hkrpg-wiki"
+    const { resolveWikiIcon } = await import(
+      "../../src/pull-analysis/wiki-catalog"
     );
 
-    await expect(resolveHkrpgWikiIcon("23000", "欢迎来到银河城")).resolves.toBe(
-      lightCone.icon_url
-    );
+    await expect(
+      resolveWikiIcon({
+        game: "hkrpg",
+        kind: "light_cone",
+        itemId: "23000",
+        name: "欢迎来到银河城",
+        lang: "zh-cn",
+      })
+    ).resolves.toBe(character.icon_url);
     expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("discards stored lookups after a launcher version change", async () => {
+    const files = setupFiles(
+      new Map([
+        [
+          "pull-analysis-hkrpg-wiki-icons.json",
+          JSON.stringify({
+            version: 1,
+            launcherVersion: "old-version",
+            entries: {
+              "1506": {
+                kind: "character",
+                icon: "https://upload-static.example.test/old.png",
+              },
+            },
+          }),
+        ],
+      ])
+    );
+    vi.mocked(exec).mockResolvedValue(
+      response({
+        retcode: 0,
+        data: { list: [character], total: "1" },
+      })
+    );
+    const { CURRENT_YAAGL_VERSION } = await import(
+      "../../src/constants/version"
+    );
+    const { resolveWikiIcon } = await import(
+      "../../src/pull-analysis/wiki-catalog"
+    );
+
+    await expect(
+      resolveWikiIcon({
+        game: "hkrpg",
+        kind: "character",
+        itemId: "1506",
+        name: "银狼LV.999",
+        lang: "zh-cn",
+      })
+    ).resolves.toBe(character.icon_url);
+    const stored = JSON.parse(
+      files.get("pull-analysis-hkrpg-wiki-icons.json") ?? "{}"
+    );
+    expect(stored.launcherVersion).toBe(CURRENT_YAAGL_VERSION);
+    expect(stored.entries["1506"].icon).toBe(character.icon_url);
+  });
+
+  it("queries hk4e weapons using the pull language", async () => {
+    setupFiles();
+    vi.mocked(exec).mockResolvedValue(
+      response({ retcode: 0, data: { list: [weapon], total: "1" } })
+    );
+    const { resolveWikiIcon } = await import(
+      "../../src/pull-analysis/wiki-catalog"
+    );
+
+    await expect(
+      resolveWikiIcon({
+        game: "hk4e",
+        kind: "weapon",
+        itemId: "13501",
+        name: "Staff of Homa",
+        lang: "en-us",
+      })
+    ).resolves.toBe(weapon.icon_url);
+    const request = vi.mocked(exec).mock.calls[0][0].map(String);
+    expect(request).toContain("x-rpc-language: en-us");
+    expect(request).toContain("x-rpc-wiki_app: hk4e");
+    expect(request.join(" ")).toContain('"menu_id":"4"');
+  });
+
+  it("does not persist negative lookup results", async () => {
+    const files = setupFiles();
+    vi.mocked(exec).mockResolvedValue(
+      response({ retcode: 0, data: { list: [character], total: "1" } })
+    );
+    const { resolveWikiIcon } = await import(
+      "../../src/pull-analysis/wiki-catalog"
+    );
+
+    await expect(
+      resolveWikiIcon({
+        game: "hkrpg",
+        kind: "light_cone",
+        itemId: "22009",
+        name: "在世界尽头相会吧！",
+        lang: "zh-cn",
+      })
+    ).resolves.toBeUndefined();
+    expect(files.has("pull-analysis-hkrpg-wiki-icons.json")).toBe(false);
+    const calls = vi.mocked(exec).mock.calls.length;
+    await expect(
+      resolveWikiIcon({
+        game: "hkrpg",
+        kind: "light_cone",
+        itemId: "22009",
+        name: "在世界尽头相会吧！",
+        lang: "zh-cn",
+      })
+    ).resolves.toBeUndefined();
+    expect(vi.mocked(exec).mock.calls.length).toBe(calls);
   });
 });

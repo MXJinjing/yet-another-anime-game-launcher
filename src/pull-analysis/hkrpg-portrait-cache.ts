@@ -1,22 +1,15 @@
-import { basename } from "path-browserify";
+import { readBinary, removeFileIfExists, resolve } from "@platform/neutralino";
+import { hkrpgCatalogIcon } from "./hkrpg-catalog";
+import { hkrpgIconKind, hkrpgIconPath } from "./hkrpg-icons";
 import {
-  readBinary,
-  removeFileIfExists,
-  resolve,
-  stats,
-  writeBinary,
-} from "@platform/neutralino";
-import { exec2 } from "@runtime/command-runner";
-import { hkrpgWiki } from "@src/constants/yaaglm-config.secret.json";
-import { hkrpgIconPath } from "./hkrpg-icons";
-import { resolveHkrpgWikiIcon } from "./hkrpg-wiki";
+  detectImageMime,
+  ensureVersionedCacheDir,
+  fetchIconWithCurl,
+  iconObjectUrl,
+} from "./icon-cache";
+import { resolveWikiIcon } from "./wiki-catalog";
 
 const cacheDir = "pull-analysis-hkrpg-wiki-portraits";
-const maxBytes = 1024 * 1024;
-const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-const pngEnd = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
-const wikiUserAgent =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/112.0.0.0 Safari/537.36 Edg/112.0.1722.46";
 const legacyBases = [
   "https://raw.githubusercontent.com/Mar-7th/StarRailRes/master/",
   "https://gh-proxy.com/https://raw.githubusercontent.com/Mar-7th/StarRailRes/master/",
@@ -26,61 +19,16 @@ const images = new Map<string, Promise<string | undefined>>();
 const downloads = new Map<string, Promise<ArrayBuffer | undefined>>();
 const queue: Array<{
   itemId: string;
-  path: string;
-  file: string;
   name?: string;
+  lang?: string;
   complete: (data: ArrayBuffer | undefined) => void;
 }> = [];
 const parallelDownloads = 3;
 let workers = 0;
-let cacheDirectory: Promise<void> | undefined;
-
-function isPng(data: ArrayBuffer) {
-  const bytes = new Uint8Array(data);
-  return (
-    bytes.length >= 45 &&
-    bytes.length <= maxBytes &&
-    pngSignature.every((value, index) => bytes[index] === value) &&
-    pngEnd.every(
-      (value, index) => bytes[bytes.length - pngEnd.length + index] === value
-    )
-  );
-}
-
-async function fetchOfficialIcon(url: string, pending: string) {
-  await exec2([
-    "/usr/bin/curl",
-    "--disable",
-    "--fail",
-    "--silent",
-    "--show-error",
-    "--location",
-    "--globoff",
-    "--proto",
-    "=https",
-    "--max-time",
-    "15",
-    "--max-filesize",
-    String(maxBytes),
-    "--header",
-    "Accept: image/png,image/*;q=0.8",
-    "--header",
-    `Referer: ${hkrpgWiki.referer}`,
-    "--user-agent",
-    wikiUserAgent,
-    "--output",
-    resolve(pending),
-    url,
-  ]);
-  const { size } = await stats(pending);
-  if (size < 45 || size > maxBytes) return;
-  const data = await readBinary(pending);
-  return isPng(data) ? data : undefined;
-}
 
 // Legacy mirrors race each other so a blocked host does not delay every icon;
 // the first valid image wins and the remaining requests are aborted. They are
-// only used when the official Wiki catalog cannot resolve the item.
+// only used when the bundled map and official Wiki lookup both fail.
 async function fetchLegacyIcon(icon: string) {
   const controllers = legacyBases.map(() => new AbortController());
   const timers = controllers.map(controller =>
@@ -105,7 +53,7 @@ async function fetchLegacyIcon(icon: string) {
         .then(async response => {
           if (!response.ok) return;
           const data = await response.arrayBuffer();
-          return isPng(data) ? data : undefined;
+          return detectImageMime(data) ? data : undefined;
         })
         .then(data => {
           if (data) finish(data);
@@ -119,33 +67,48 @@ async function fetchLegacyIcon(icon: string) {
   });
 }
 
-async function downloadIcon(itemId: string, icon: string, name?: string) {
-  const file = basename(icon);
-  cacheDirectory ??= Neutralino.filesystem
-    .createDirectory(resolve(cacheDir))
-    .catch(() => undefined);
-  await cacheDirectory;
-  const path = `${cacheDir}/${file}`;
+async function resolveOfficialIcon(
+  itemId: string,
+  name?: string,
+  lang?: string
+) {
+  const bundled = hkrpgCatalogIcon(itemId);
+  if (bundled) return bundled;
+  const kind = hkrpgIconKind(itemId);
+  if (!kind) return;
+  return resolveWikiIcon({
+    game: "hkrpg",
+    kind,
+    itemId,
+    name,
+    lang,
+  }).catch(() => undefined);
+}
+
+async function downloadIcon(itemId: string, name?: string, lang?: string) {
+  await ensureVersionedCacheDir(cacheDir);
+  const path = `${cacheDir}/${itemId}.img`;
   const pending = `${path}.${crypto.randomUUID()}.tmp`;
   try {
-    const officialURL = await resolveHkrpgWikiIcon(itemId, name).catch(
-      () => undefined
-    );
+    const officialURL = await resolveOfficialIcon(itemId, name, lang);
     if (officialURL) {
       try {
-        const data = await fetchOfficialIcon(officialURL, pending);
+        const data = await fetchIconWithCurl(officialURL, pending);
         if (data) {
           await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
           return data;
         }
       } catch {
-        await removeFileIfExists(pending).catch(() => undefined);
+        // Fall through to the legacy mirror.
       }
+      await removeFileIfExists(pending).catch(() => undefined);
     }
-    const legacy = await fetchLegacyIcon(icon);
+    const legacyPath = hkrpgIconPath(itemId);
+    if (!legacyPath) return;
+    const legacy = await fetchLegacyIcon(legacyPath);
     if (!legacy) return;
-    await writeBinary(pending, legacy);
-    await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
+    // Legacy mirror images stay in memory only so a later launch can upgrade
+    // them to the official image.
     return legacy;
   } finally {
     await removeFileIfExists(pending).catch(() => undefined);
@@ -157,10 +120,10 @@ function drainDownloads() {
     const work = queue.shift();
     if (!work) return;
     workers++;
-    void downloadIcon(work.itemId, work.path, work.name)
+    void downloadIcon(work.itemId, work.name, work.lang)
       .catch(() => undefined)
       .then(data => {
-        downloads.delete(work.file);
+        downloads.delete(work.itemId);
         workers--;
         work.complete(data);
         drainDownloads();
@@ -168,50 +131,42 @@ function drainDownloads() {
   }
 }
 
-function queueDownload(
-  itemId: string,
-  path: string,
-  file: string,
-  name?: string
-) {
-  const existing = downloads.get(file);
+function queueDownload(itemId: string, name?: string, lang?: string) {
+  const existing = downloads.get(itemId);
   if (existing) return existing;
   const task = new Promise<ArrayBuffer | undefined>(complete => {
-    queue.push({ itemId, path, file, name, complete });
+    queue.push({ itemId, name, lang, complete });
   });
-  downloads.set(file, task);
+  downloads.set(itemId, task);
   drainDownloads();
   return task;
 }
 
-async function loadIcon(
-  itemId: string,
-  path: string,
-  file: string,
-  name?: string
-) {
-  const cached = await readBinary(`${cacheDir}/${file}`).catch(() => undefined);
-  return cached && isPng(cached)
-    ? cached
-    : queueDownload(itemId, path, file, name);
+async function loadIcon(itemId: string, name?: string, lang?: string) {
+  await ensureVersionedCacheDir(cacheDir);
+  const path = `${cacheDir}/${itemId}.img`;
+  const cached = await readBinary(path).catch(() => undefined);
+  if (cached) {
+    if (detectImageMime(cached)) return cached;
+    await removeFileIfExists(path).catch(() => undefined);
+  }
+  return queueDownload(itemId, name, lang);
 }
 
-export function readCachedHkrpgPortrait(icon: string, name?: string) {
-  const path = hkrpgIconPath(icon);
-  if (!path) return;
-  const file = basename(path);
-  const loaded = images.get(file);
+export function readCachedHkrpgPortrait(
+  itemId: string,
+  name?: string,
+  lang?: string
+) {
+  if (!hkrpgIconKind(itemId)) return;
+  const loaded = images.get(itemId);
   if (loaded) return loaded;
-  const current = loadIcon(icon, path, file, name)
-    .then(data =>
-      data
-        ? URL.createObjectURL(new Blob([data], { type: "image/png" }))
-        : undefined
-    )
+  const current = loadIcon(itemId, name, lang)
+    .then(data => (data ? iconObjectUrl(data) : undefined))
     .catch(() => undefined);
-  images.set(file, current);
+  images.set(itemId, current);
   void current.then(url => {
-    if (!url) images.delete(file);
+    if (!url) images.delete(itemId);
   });
   return current;
 }

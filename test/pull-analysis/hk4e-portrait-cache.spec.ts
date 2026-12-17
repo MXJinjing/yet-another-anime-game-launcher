@@ -1,16 +1,40 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { readBinary, stats, writeBinary } from "@platform/neutralino";
-import { exec2 } from "@runtime/command-runner";
+import { exec, exec2 } from "@runtime/command-runner";
 import { readGachaArchive } from "../../src/pull-analysis/local";
 
 vi.mock("@platform/neutralino", () => ({
   readBinary: vi.fn(),
   writeBinary: vi.fn(),
+  readFile: vi.fn(async () => {
+    throw new Error("Missing");
+  }),
+  writeFile: vi.fn(async () => undefined),
   stats: vi.fn(),
   removeFileIfExists: vi.fn(async () => undefined),
   resolve: (path: string) => path,
 }));
-vi.mock("@runtime/command-runner", () => ({ exec2: vi.fn() }));
+vi.mock("@runtime/command-runner", () => ({ exec: vi.fn(), exec2: vi.fn() }));
+vi.mock("@src/constants/yaaglm-config.secret.json", () => ({
+  hk4ePortraitBase: "https://cdn.example.test/",
+  wikiCatalog: {
+    referer: "https://wiki.example.test/",
+    iconHosts: ["example.test"],
+    iconBases: {},
+    games: {
+      hk4e: {
+        api: "https://sg-wiki-api.example.test/wapi/hk4e-list",
+        app: "hk4e",
+        menus: { character: "2", weapon: "4" },
+      },
+      hkrpg: {
+        api: "https://sg-wiki-api.example.test/wapi/hkrpg-list",
+        app: "hsr",
+        menus: { character: "104", light_cone: "107" },
+      },
+    },
+  },
+}));
 vi.mock("../../src/pull-analysis/local", () => ({
   readGachaArchive: vi.fn(async () => ({})),
 }));
@@ -190,4 +214,85 @@ it("starts archived items first and reserves capacity for the open report", asyn
   }
   await scan;
   expect(requests).toHaveLength(3);
+});
+
+const webp = (() => {
+  const bytes = new Uint8Array(20);
+  bytes.set([82, 73, 70, 70], 0);
+  new DataView(bytes.buffer).setUint32(4, 12, true);
+  bytes.set([87, 69, 66, 80], 8);
+  bytes.set([86, 80, 56, 76], 12);
+  return bytes.buffer;
+})();
+
+function response(data: unknown) {
+  return {
+    pid: 1,
+    exitCode: 0,
+    stdErr: "",
+    stdOut: JSON.stringify(data) + "\n200",
+  };
+}
+
+it("accepts a cached WebP image", async () => {
+  const { files } = localCache(
+    new Map([[root + "UI_AvatarIcon_Webp.png", webp]])
+  );
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const { readCachedHk4ePortrait } = await import(
+    "../../src/pull-analysis/hk4e-portrait-cache"
+  );
+
+  await expect(readCachedHk4ePortrait("UI_AvatarIcon_Webp.png")).resolves.toBe(
+    "blob:portrait"
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  expect(files.has(root + "UI_AvatarIcon_Webp.png")).toBe(true);
+});
+
+it("looks up catalog-missing items on the wiki by item id", async () => {
+  const { files } = localCache();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(exec).mockResolvedValue(
+    response({
+      retcode: 0,
+      data: {
+        list: [
+          {
+            name: "新角色",
+            icon_url: "https://upload-static.example.test/new-character.png",
+          },
+        ],
+        total: "1",
+      },
+    })
+  );
+  vi.mocked(exec2).mockImplementation(async parts => {
+    const args = parts.map(String);
+    expect(args).toContain(
+      "https://upload-static.example.test/new-character.png"
+    );
+    files.set(args[args.indexOf("--output") + 1], png);
+    return success;
+  });
+  const { readCachedHk4ePortrait } = await import(
+    "../../src/pull-analysis/hk4e-portrait-cache"
+  );
+
+  await expect(
+    readCachedHk4ePortrait(undefined, {
+      itemId: "10099999",
+      name: "新角色",
+      lang: "zh-cn",
+    })
+  ).resolves.toBe("blob:portrait");
+  const request = vi.mocked(exec).mock.calls[0][0].map(String);
+  expect(request).toContain("x-rpc-wiki_app: hk4e");
+  expect(request).toContain("x-rpc-language: zh-cn");
+  expect(request.join(" ")).toContain('"menu_id":"2"');
+  expect(exec2).toHaveBeenCalledOnce();
+  expect(files.get(root + "item-10099999.img")).toBe(png);
+  expect(fetch).not.toHaveBeenCalled();
 });
