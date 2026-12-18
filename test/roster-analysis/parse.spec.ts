@@ -6,14 +6,62 @@ import {
   parseRoster,
 } from "../../src/roster-analysis/parse";
 import {
+  buildProfile,
   calculateArtifactScore,
   calculateScore,
   clamp,
   gradeFor,
+  statWeightFor,
 } from "../../src/roster-analysis/score";
 import { RosterError } from "../../src/roster-analysis/types";
 
 function hk4eFixture() {
+  const equipTypes = [
+    "EQUIP_BRACER",
+    "EQUIP_NECKLACE",
+    "EQUIP_SHOES",
+    "EQUIP_RING",
+    "EQUIP_DRESS",
+  ];
+  const mainStats = [
+    { mainPropId: "FIGHT_PROP_HP", statValue: 4780 },
+    { mainPropId: "FIGHT_PROP_ATTACK", statValue: 311 },
+    { mainPropId: "FIGHT_PROP_HP_PERCENT", statValue: 46.6 },
+    { mainPropId: "FIGHT_PROP_WATER_ADD_HURT", statValue: 46.6 },
+    { mainPropId: "FIGHT_PROP_CRITICAL", statValue: 31.1 },
+  ];
+  const substats = [
+    [
+      { appendPropId: "FIGHT_PROP_CRITICAL", statValue: 10.5 },
+      { appendPropId: "FIGHT_PROP_CRITICAL_HURT", statValue: 14.0 },
+      { appendPropId: "FIGHT_PROP_HP_PERCENT", statValue: 10.0 },
+      { appendPropId: "FIGHT_PROP_ELEMENT_MASTERY", statValue: 40 },
+    ],
+    [
+      { appendPropId: "FIGHT_PROP_CRITICAL", statValue: 7.0 },
+      { appendPropId: "FIGHT_PROP_CRITICAL_HURT", statValue: 14.0 },
+      { appendPropId: "FIGHT_PROP_ATTACK_PERCENT", statValue: 5.8 },
+      { appendPropId: "FIGHT_PROP_HP_PERCENT", statValue: 5.0 },
+    ],
+    [
+      { appendPropId: "FIGHT_PROP_CRITICAL", statValue: 10.5 },
+      { appendPropId: "FIGHT_PROP_CRITICAL_HURT", statValue: 21.0 },
+      { appendPropId: "FIGHT_PROP_ATTACK_PERCENT", statValue: 5.8 },
+      { appendPropId: "FIGHT_PROP_ELEMENT_MASTERY", statValue: 40 },
+    ],
+    [
+      { appendPropId: "FIGHT_PROP_CRITICAL", statValue: 10.5 },
+      { appendPropId: "FIGHT_PROP_CRITICAL_HURT", statValue: 14.0 },
+      { appendPropId: "FIGHT_PROP_HP_PERCENT", statValue: 10.0 },
+      { appendPropId: "FIGHT_PROP_ELEMENT_MASTERY", statValue: 40 },
+    ],
+    [
+      { appendPropId: "FIGHT_PROP_CRITICAL_HURT", statValue: 21.0 },
+      { appendPropId: "FIGHT_PROP_HP_PERCENT", statValue: 10.0 },
+      { appendPropId: "FIGHT_PROP_ATTACK_PERCENT", statValue: 5.8 },
+      { appendPropId: "FIGHT_PROP_ELEMENT_MASTERY", statValue: 40 },
+    ],
+  ];
   return {
     playerInfo: { nickname: "测试玩家", level: 60, signature: "签名" },
     avatarInfoList: [
@@ -35,33 +83,22 @@ function hk4eFixture() {
               ],
             },
           },
-          ...Array.from({ length: 5 }, (_, index) => ({
-            itemId: 31543 + index,
-            reliquary: { level: 21 },
-            flat: {
-              itemType: "ITEM_RELIQUARY",
-              rankLevel: 5,
-              equipType: index === 0 ? "EQUIP_BRACER" : `EQUIP_SLOT_${index}`,
-              ...(index === 0
-                ? {
-                    reliquaryMainstat: {
-                      mainPropId: "FIGHT_PROP_HP",
-                      statValue: 4780,
-                    },
-                    reliquarySubstats: [
-                      {
-                        appendPropId: "FIGHT_PROP_CRITICAL",
-                        statValue: 10.5,
-                      },
-                      {
-                        appendPropId: "FIGHT_PROP_ELEMENT_MASTERY",
-                        statValue: 40,
-                      },
-                    ],
-                  }
-                : {}),
-            },
-          })),
+          ...Array.from({ length: 5 }, (_, index) => {
+            const setId = index < 4 ? 15031 : 15020;
+            return {
+              itemId: 31543 + index,
+              reliquary: { level: 21 },
+              flat: {
+                itemType: "ITEM_RELIQUARY",
+                rankLevel: 5,
+                equipType: equipTypes[index],
+                setId,
+                icon: `UI_RelicIcon_${setId}_${index + 1}`,
+                reliquaryMainstat: mainStats[index],
+                reliquarySubstats: substats[index],
+              },
+            };
+          }),
         ],
       },
     ],
@@ -101,20 +138,38 @@ function hkrpgFixture() {
         relics: Array.from({ length: 6 }, (_, index) => ({
           level: 15,
           type: index + 1,
+          set_id: index < 4 ? "129" : "130",
+          name: index === 0 ? "测试头部" : `测试部件${index + 1}`,
+          set_name: index < 4 ? "测试套装" : "测试散件",
+          rarity: 5,
+          icon: `icon/relic/${index < 4 ? "129" : "130"}_${index}.png`,
           ...(index === 0
             ? {
-                name: "测试头部",
-                set_name: "测试套装",
-                rarity: 5,
-                main_affix: { name: "生命值", display: "705" },
-                sub_affix: [{ name: "暴击率", display: "3.2%" }],
+                main_affix: { name: "生命值", display: "705", value: 705 },
+                sub_affix: [
+                  {
+                    name: "暴击率",
+                    display: "3.2%",
+                    value: 0.0324,
+                    percent: true,
+                    count: 1,
+                  },
+                  {
+                    name: "暴击伤害",
+                    display: "12.3%",
+                    value: 0.123,
+                    percent: true,
+                    count: 2,
+                  },
+                  { name: "速度", display: "4", value: 4, count: 2 },
+                ],
               }
             : {}),
         })),
         relic_sets: [
-          { name: "测试套装", num: 4 },
-          { name: "测试套装", num: 2 },
-          { name: "测试散件", num: 2 },
+          { name: "测试套装", num: 4, desc: "暴击伤害提高" },
+          { name: "测试套装", num: 2, desc: "暴击率提高" },
+          { name: "测试散件", num: 2, desc: "速度提高" },
         ],
       },
     ],
@@ -181,46 +236,108 @@ describe("roster scoring", () => {
     expect(
       calculateScore({
         level: 0,
-        levelMax: 90,
+        maxLevel: 90,
         constellation: 0,
         constellationMax: 6,
+        weapon: { level: 0, maxLevel: 90, refinement: 1 },
+        skills: [],
         itemLevels: [],
         itemMax: 20,
-        skillLevels: [],
-        skillMax: 10,
       })
     ).toBe(0);
+  });
+
+  it("selects build weights from game role profiles", () => {
+    const profile = buildProfile("hk4e", {
+      id: "10000087",
+      element: "水",
+    });
+    expect(profile.role).toBe("hpDps");
+    const hpWeight = statWeightFor(profile, {
+      key: "hpPercent",
+      label: "生命值",
+      value: "46.6%",
+      percent: true,
+    });
+    const atkWeight = statWeightFor(profile, {
+      key: "atkPercent",
+      label: "攻击力",
+      value: "46.6%",
+      percent: true,
+    });
+    expect(hpWeight).toBeGreaterThan(atkWeight);
+    expect(profile.weights.dmgBonus).toBeGreaterThan(0);
+    expect(profile.setKeywords).toContain("生命");
   });
 });
 
 describe("artifact scoring", () => {
-  it("rewards maxed pieces with useful percent substats", () => {
-    const strong = calculateArtifactScore({
-      level: 20,
-      maxLevel: 20,
-      rarity: 5,
-      mainStat: { label: "暴击率", value: "31.1%" },
-      subStats: [
-        { label: "暴击伤害", value: "14.0%" },
-        { label: "攻击力", value: "5.8%" },
-        { label: "速度", value: "4" },
-      ],
-    });
-    const weak = calculateArtifactScore({
-      level: 8,
-      maxLevel: 20,
-      rarity: 4,
-      mainStat: { label: "防御力", value: "100" },
-      subStats: [{ label: "生命值", value: "209" }],
-    });
-    expect(strong).toBeGreaterThanOrEqual(90);
-    expect(weak).toBeLessThan(60);
+  it("rewards useful main stats and effective substats over mismatched pieces", () => {
+    const strong = calculateArtifactScore(
+      {
+        slotKey: "sands",
+        level: 20,
+        maxLevel: 20,
+        rarity: 5,
+        mainStat: {
+          key: "atkPercent",
+          label: "攻击力",
+          value: "46.6%",
+          rawValue: 46.6,
+          percent: true,
+        },
+        subStats: [
+          {
+            key: "critRate",
+            label: "暴击率",
+            value: "10.5%",
+            rawValue: 10.5,
+            percent: true,
+          },
+          {
+            key: "critDmg",
+            label: "暴击伤害",
+            value: "21.0%",
+            rawValue: 21.0,
+            percent: true,
+          },
+        ],
+      },
+      { game: "hk4e", element: "火" }
+    );
+    const weak = calculateArtifactScore(
+      {
+        slotKey: "sands",
+        level: 8,
+        maxLevel: 20,
+        rarity: 4,
+        mainStat: {
+          key: "defPercent",
+          label: "防御力",
+          value: "30.0%",
+          rawValue: 30.0,
+          percent: true,
+        },
+        subStats: [
+          {
+            key: "hp",
+            label: "生命值",
+            value: "209",
+            rawValue: 209,
+            percent: false,
+          },
+        ],
+      },
+      { game: "hk4e", element: "火" }
+    );
+    expect(strong).toBeGreaterThanOrEqual(95);
+    expect(weak).toBeLessThan(55);
     expect(strong).toBeGreaterThan(weak);
   });
 });
 
 describe("parseHk4eShowcase", () => {
-  it("parses profile, weapon, artifacts and scores a character", () => {
+  it("parses profile, weapon, artifact set pieces and scores a character", () => {
     const result = parseHk4eShowcase(hk4eFixture(), "291714929");
     expect(result.game).toBe("hk4e");
     expect(result.profile).toEqual({
@@ -248,23 +365,71 @@ describe("parseHk4eShowcase", () => {
       ],
     });
     expect(character.skills).toEqual([10, 8, 9]);
-    expect(character.artifacts).toHaveLength(5);
-    expect(character.artifacts?.[0]).toMatchObject({
+    expect(character.skills).toHaveLength(3);
+    expect(character.itemLevels).toEqual([20, 20, 20, 20, 20]);
+    expect(character.itemSet).toBe("逐影猎人 · 绝缘之旗印");
+    expect(character.setBonuses).toHaveLength(1);
+    expect(character.setBonuses?.[0]).toMatchObject({
+      name: "逐影猎人",
+      count: 4,
+    });
+    expect(character.setBonuses?.[0]?.activeDescription).toContain("暴击率");
+
+    const flower = character.artifacts?.[0];
+    expect(flower).toMatchObject({
       slot: "生之花",
-      icon: "slot:flower",
+      slotKey: "flower",
+      icon: "UI_RelicIcon_15031_1.png",
+      setId: "15031",
+      setName: "逐影猎人",
+      name: "猎人的胸花",
       level: 20,
       maxLevel: 20,
       rarity: 5,
-      mainStat: { label: "生命值", value: "4780" },
-      subStats: [
-        { label: "暴击率", value: "10.5%" },
-        { label: "元素精通", value: "40" },
-      ],
-      score: 95,
+      mainStat: {
+        key: "hp",
+        label: "生命值",
+        value: "4780",
+        rawValue: 4780,
+        percent: false,
+      },
     });
-    expect(character.itemLevels).toEqual([20, 20, 20, 20, 20]);
-    expect(character.score).toBe(84);
-    expect(character.grade).toBe("near");
+    expect(flower?.subStats?.[0]).toMatchObject({
+      key: "critRate",
+      rawValue: 10.5,
+      percent: true,
+    });
+
+    const sands = character.artifacts?.[2];
+    expect(sands).toMatchObject({
+      slot: "时之沙",
+      slotKey: "sands",
+      icon: "UI_RelicIcon_15031_3.png",
+      setName: "逐影猎人",
+      name: "裁判的时刻",
+      mainStat: {
+        key: "hpPercent",
+        label: "生命值",
+        value: "46.6%",
+      },
+      mainStatScore: 100,
+    });
+    expect(sands?.substatScore).toBeGreaterThan(60);
+    expect(sands?.effectiveRolls).toBeGreaterThan(0);
+    expect(sands?.score).toBeGreaterThanOrEqual(90);
+
+    expect(character.build).toMatchObject({
+      role: "hpDps",
+    });
+    expect(character.build?.gearScore).toBeGreaterThan(70);
+    expect(character.build?.mainStatScore).toBeGreaterThanOrEqual(95);
+    expect(character.build?.setScore).toBeGreaterThanOrEqual(70);
+    expect(
+      character.build?.suggestions.some(s => s.code === "skill-level")
+    ).toBe(true);
+    expect(character.score).toBeGreaterThanOrEqual(85);
+    expect(character.score).toBeLessThanOrEqual(95);
+    expect(["near", "graduate"]).toContain(character.grade);
   });
 
   it("accepts an account with hidden showcase and rejects invalid payloads", () => {
@@ -278,7 +443,7 @@ describe("parseHk4eShowcase", () => {
 });
 
 describe("parseHkrpgShowcase", () => {
-  it("parses character details and de-duplicates relic sets", () => {
+  it("parses character, relic icons, set bonuses and effective stats", () => {
     const result = parseHkrpgShowcase(hkrpgFixture(), "161479888");
     expect(result.game).toBe("hkrpg");
     expect(result.profile.nickname).toBe("测试玩家");
@@ -304,21 +469,67 @@ describe("parseHkrpgShowcase", () => {
       level: 10,
       maxLevel: 15,
     });
-    expect(character.artifacts?.[0]).toMatchObject({
+    expect(character.itemSet).toBe("测试套装 · 测试散件");
+    expect(character.setBonuses).toEqual([
+      {
+        name: "测试套装",
+        count: 4,
+        twoPiece: "暴击率提高",
+        fourPiece: "暴击伤害提高",
+        activeDescription: "暴击伤害提高",
+      },
+      {
+        name: "测试散件",
+        count: 2,
+        twoPiece: "速度提高",
+        activeDescription: "速度提高",
+      },
+    ]);
+
+    const head = character.artifacts?.[0];
+    expect(head).toMatchObject({
       slot: "头部",
-      icon: "slot:head",
+      slotKey: "head",
+      slotNumber: 1,
+      icon: "icon/relic/129_0.png",
+      setId: "129",
       name: "测试头部",
       setName: "测试套装",
       level: 15,
       rarity: 5,
-      mainStat: { label: "生命值", value: "705" },
-      subStats: [{ label: "暴击率", value: "3.2%" }],
-      score: 62,
+      mainStat: {
+        key: "hp",
+        label: "生命值",
+        value: "705",
+        rawValue: 705,
+        percent: false,
+      },
     });
+    expect(head?.subStats?.[0]).toMatchObject({
+      key: "critRate",
+      label: "暴击率",
+      value: "3.2%",
+      percent: true,
+      rolls: 1,
+    });
+    expect(head?.subStats?.[0]?.rawValue).toBeCloseTo(3.24, 5);
+    expect(head?.subStats?.[1]).toMatchObject({
+      key: "critDmg",
+      rolls: 2,
+    });
+    expect(head?.subStats?.[2]).toMatchObject({
+      key: "speed",
+      rolls: 2,
+    });
+    expect(head?.score).toBeGreaterThan(60);
+    expect(character.build).toMatchObject({
+      role: "support",
+    });
+    expect(character.build?.gearScore).toBeGreaterThan(0);
+    expect(character.build?.suggestions.length).toBeGreaterThan(0);
     expect(character.itemLevels).toHaveLength(6);
-    expect(character.itemSet).toBe("测试套装 · 测试散件");
-    expect(character.score).toBe(96);
-    expect(character.grade).toBe("graduate");
+    expect(character.score).toBeGreaterThanOrEqual(78);
+    expect(["forming", "near"]).toContain(character.grade);
   });
 
   it("falls back to non-maze skills and rejects invalid payloads", () => {
@@ -335,7 +546,7 @@ describe("parseHkrpgShowcase", () => {
 });
 
 describe("parseNapShowcase", () => {
-  it("parses showcase agents with bundled names and equipment", () => {
+  it("parses showcase agents with bundled names, portrait id and equipment", () => {
     const result = parseNapShowcase(napFixture(), "1300025292");
     expect(result.game).toBe("nap");
     expect(result.profile).toEqual({
@@ -346,6 +557,7 @@ describe("parseNapShowcase", () => {
     });
     const character = result.characters[0];
     expect(character.name).toBe("艾莲");
+    expect(character.icon).toBe("1191");
     expect(character.rarityLabel).toBe("S");
     expect(character.element).toBe("冰");
     expect(character.specialty).toBe("强攻");
@@ -359,18 +571,43 @@ describe("parseNapShowcase", () => {
     expect(character.itemLevels).toHaveLength(6);
     expect(character.artifacts?.[0]).toMatchObject({
       slot: "驱动盘 1",
+      slotKey: "disc",
+      slotNumber: 1,
       icon: "disc",
+      itemId: "31021",
       setName: "啄木鸟电音",
       level: 15,
-      mainStat: { label: "暴击率", value: "24%" },
-      subStats: [
-        { label: "攻击力", value: "19" },
-        { label: "抗暴率", value: "4.8%" },
-      ],
-      score: 52,
+      mainStat: {
+        key: "critRate",
+        label: "暴击率",
+        value: "24%",
+        rawValue: 24,
+        percent: true,
+      },
     });
-    expect(character.score).toBe(100);
-    expect(character.grade).toBe("graduate");
+    expect(character.artifacts?.[0]?.subStats).toEqual([
+      {
+        key: "atk",
+        label: "攻击力",
+        value: "19",
+        rawValue: 19,
+        percent: false,
+      },
+      {
+        key: "other",
+        label: "抗暴率",
+        value: "4.8%",
+        rawValue: 4.8,
+        percent: true,
+      },
+    ]);
+    expect(character.build).toMatchObject({
+      role: "dps",
+    });
+    expect(character.build?.gearScore).toBeGreaterThan(0);
+    expect(character.build?.mainStatScore).toBeGreaterThan(0);
+    expect(character.score).toBeGreaterThanOrEqual(78);
+    expect(["near", "graduate"]).toContain(character.grade);
   });
 
   it("handles unknown agents and rejects missing player info", () => {
@@ -387,6 +624,7 @@ describe("parseNapShowcase", () => {
     ];
     const result = parseNapShowcase(fixture, "1300025292");
     expect(result.characters[0].name).toBe("#9999");
+    expect(result.characters[0].icon).toBe("9999");
     expect(result.characters[0].weapon).toBeUndefined();
     expect(() => parseNapShowcase({}, "1300025292")).toThrow(RosterError);
     expect(() => parseRoster("nap", "1300025292", {})).toThrow(RosterError);

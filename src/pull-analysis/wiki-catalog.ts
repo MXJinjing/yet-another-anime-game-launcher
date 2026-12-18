@@ -9,11 +9,19 @@ import { wikiCatalog } from "@src/constants/yaaglm-config.secret.json";
 import { CURRENT_YAAGL_VERSION } from "../constants/version";
 
 export type WikiGame = "hk4e" | "hkrpg";
-export type WikiIconKind = "character" | "weapon" | "light_cone";
+export type WikiIconKind = "character" | "weapon" | "light_cone" | "artifact";
+export type WikiArtifactSlot =
+  | "flower"
+  | "plume"
+  | "sands"
+  | "goblet"
+  | "circlet";
 
 export type WikiEntry = {
   name: string;
   icon: string;
+  slotIcons?: Partial<Record<WikiArtifactSlot, string>>;
+  listIcons?: string[];
 };
 
 type WikiPage = {
@@ -51,6 +59,7 @@ const catalogCache = new Map<string, Promise<WikiEntry[] | undefined>>();
 const lookupCache = new Map<WikiGame, Promise<StoredWikiLookup>>();
 const lookupWrites = new Map<WikiGame, Promise<void>>();
 const pendingLookups = new Map<string, Promise<string | undefined>>();
+const artifactSetCache = new Map<string, Promise<WikiEntry | undefined>>();
 
 const hkrpgCharacterAliases: Record<string, string> = {
   "1001": "三月七 - 存护",
@@ -115,13 +124,57 @@ export function isOfficialIconUrl(value: string) {
   }
 }
 
+const artifactSlotFields: Record<WikiArtifactSlot, string> = {
+  flower: "flower_of_life_icon_url",
+  plume: "plume_of_death_icon_url",
+  sands: "sands_of_eon_icon_url",
+  goblet: "goblet_of_eonothem_icon_url",
+  circlet: "circlet_of_logos_icon_url",
+};
+
 function normalizeEntry(value: unknown): WikiEntry | undefined {
   if (!value || typeof value !== "object") return;
   const raw = value as Record<string, unknown>;
   const name = typeof raw.name === "string" ? raw.name.trim() : "";
   const icon = typeof raw.icon_url === "string" ? raw.icon_url.trim() : "";
   if (!name || !icon || !isOfficialIconUrl(icon)) return;
-  return { name, icon };
+  const display = raw.display_field;
+  const fields =
+    display && typeof display === "object" && !Array.isArray(display)
+      ? (display as Record<string, unknown>)
+      : undefined;
+  const slotIcons: Partial<Record<WikiArtifactSlot, string>> = {};
+  if (fields) {
+    for (const [slot, field] of Object.entries(artifactSlotFields)) {
+      const url = typeof fields[field] === "string" ? fields[field].trim() : "";
+      if (isOfficialIconUrl(url)) slotIcons[slot as WikiArtifactSlot] = url;
+    }
+  }
+  let listIcons: string[] | undefined;
+  const rawList = fields?.set_icon_url_list;
+  if (typeof rawList === "string" || Array.isArray(rawList)) {
+    try {
+      const parsed =
+        typeof rawList === "string" ? JSON.parse(rawList) : rawList;
+      if (Array.isArray(parsed)) {
+        const valid = parsed
+          .filter(
+            (entry): entry is string =>
+              typeof entry === "string" && isOfficialIconUrl(entry.trim())
+          )
+          .map(entry => entry.trim());
+        if (valid.length) listIcons = valid;
+      }
+    } catch {
+      // Ignore malformed optional icon lists.
+    }
+  }
+  return {
+    name,
+    icon,
+    ...(Object.keys(slotIcons).length ? { slotIcons } : {}),
+    ...(listIcons ? { listIcons } : {}),
+  };
 }
 
 export function matchWikiEntry(
@@ -326,7 +379,8 @@ async function loadLookup(game: WikiGame) {
         const kind =
           rawEntry.kind === "character" ||
           rawEntry.kind === "weapon" ||
-          rawEntry.kind === "light_cone"
+          rawEntry.kind === "light_cone" ||
+          rawEntry.kind === "artifact"
             ? rawEntry.kind
             : undefined;
         entries[itemId] = { icon, ...(kind ? { kind } : {}) };
@@ -404,9 +458,34 @@ export async function resolveWikiIcon(request: LookupRequest) {
   return pending;
 }
 
+export async function resolveWikiArtifactSet(
+  game: WikiGame,
+  setName: string,
+  lang?: string
+) {
+  const wanted = setName.trim();
+  if (!wanted) return;
+  const language = normalizeWikiLanguage(lang) ?? "";
+  const key = [game, wanted, language].join("\0");
+  const existing = artifactSetCache.get(key);
+  if (existing) return existing;
+  const pending = (async () => {
+    for (const candidate of languageCandidates(lang)) {
+      const entries = await catalogFor(game, "artifact", candidate);
+      if (!entries) continue;
+      const match = matchWikiEntry(entries, game, "", wanted);
+      if (match) return match;
+    }
+    return undefined;
+  })().catch(() => undefined);
+  artifactSetCache.set(key, pending);
+  return pending;
+}
+
 export function clearWikiCatalogCache() {
   catalogCache.clear();
   lookupCache.clear();
   lookupWrites.clear();
   pendingLookups.clear();
+  artifactSetCache.clear();
 }

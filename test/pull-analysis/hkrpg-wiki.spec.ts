@@ -20,12 +20,12 @@ vi.mock("@src/constants/yaaglm-config.secret.json", () => ({
       hk4e: {
         api: "https://sg-wiki-api.example.test/wapi/hk4e-list",
         app: "hk4e",
-        menus: { character: "2", weapon: "4" },
+        menus: { character: "2", weapon: "4", artifact: "5" },
       },
       hkrpg: {
         api: "https://sg-wiki-api.example.test/wapi/hkrpg-list",
         app: "hsr",
-        menus: { character: "104", light_cone: "107" },
+        menus: { character: "104", light_cone: "107", artifact: "108" },
       },
     },
   },
@@ -183,6 +183,79 @@ describe("shared wiki catalog", () => {
       })
     ).resolves.toBe("https://upload-static.example.test/2.png");
     expect(calls).toBe(2);
+  });
+
+  it("resolves artifact set slot and list icons from official pages", async () => {
+    setupFiles();
+    const slotIcon = (slot: string) =>
+      `https://upload-static.example.test/artifact/${slot}.png`;
+    const hkrpgSlots = [
+      "https://upload-static.example.test/artifact/r1.png",
+      "https://upload-static.example.test/artifact/r2.png",
+      "https://upload-static.example.test/artifact/r3.png",
+      "https://upload-static.example.test/artifact/r4.png",
+    ];
+    vi.mocked(exec).mockImplementation(async args => {
+      const request = args.map(String).join(" ");
+      if (request.includes('"menu_id":"5"')) {
+        return response({
+          retcode: 0,
+          message: "OK",
+          data: {
+            list: [
+              {
+                name: "逐影猎人",
+                icon_url: "https://upload-static.example.test/artifact/set.png",
+                display_field: {
+                  flower_of_life_icon_url: slotIcon("flower"),
+                  plume_of_death_icon_url: slotIcon("plume"),
+                  sands_of_eon_icon_url: slotIcon("sands"),
+                  goblet_of_eonothem_icon_url: slotIcon("goblet"),
+                  circlet_of_logos_icon_url: slotIcon("circlet"),
+                },
+              },
+            ],
+            total: "1",
+          },
+        });
+      }
+      return response({
+        retcode: 0,
+        message: "OK",
+        data: {
+          list: [
+            {
+              name: "测试遗器",
+              icon_url: "https://upload-static.example.test/artifact/relic.png",
+              display_field: {
+                set_icon_url_list: JSON.stringify(hkrpgSlots),
+              },
+            },
+          ],
+          total: "1",
+        },
+      });
+    });
+    const { resolveWikiArtifactSet } = await import(
+      "../../src/pull-analysis/wiki-catalog"
+    );
+    const hk4eSet = await resolveWikiArtifactSet("hk4e", "逐影猎人", "zh-cn");
+    expect(hk4eSet?.slotIcons).toEqual({
+      flower: slotIcon("flower"),
+      plume: slotIcon("plume"),
+      sands: slotIcon("sands"),
+      goblet: slotIcon("goblet"),
+      circlet: slotIcon("circlet"),
+    });
+    const hkrpgSet = await resolveWikiArtifactSet("hkrpg", "测试遗器", "zh-cn");
+    expect(hkrpgSet?.listIcons).toEqual(hkrpgSlots);
+    const requests = vi
+      .mocked(exec)
+      .mock.calls.map(call => call[0].map(String).join(" "));
+    expect(requests[0]).toContain('"menu_id":"5"');
+    expect(requests[0]).toContain("x-rpc-wiki_app: hk4e");
+    expect(requests[1]).toContain('"menu_id":"108"');
+    expect(requests[1]).toContain("x-rpc-wiki_app: hsr");
   });
 
   it("uses a stored item lookup when the live service fails", async () => {

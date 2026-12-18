@@ -7,7 +7,7 @@ import {
   fetchIconWithCurl,
   iconObjectUrl,
 } from "./icon-cache";
-import { resolveWikiIcon } from "./wiki-catalog";
+import { resolveWikiArtifactSet, resolveWikiIcon } from "./wiki-catalog";
 
 const cacheDir = "pull-analysis-hkrpg-wiki-portraits";
 const legacyBases = [
@@ -25,6 +25,19 @@ const queue: Array<{
 }> = [];
 const parallelDownloads = 3;
 let workers = 0;
+
+const relicImages = new Map<string, Promise<string | undefined>>();
+const relicDownloads = new Map<string, Promise<ArrayBuffer | undefined>>();
+const relicQueue: Array<{
+  cacheKey: string;
+  iconPath: string;
+  setName?: string;
+  slotNumber?: number;
+  lang?: string;
+  complete: (data: ArrayBuffer | undefined) => void;
+}> = [];
+const parallelRelicDownloads = 2;
+let relicWorkers = 0;
 
 // Legacy mirrors race each other so a blocked host does not delay every icon;
 // the first valid image wins and the remaining requests are aborted. They are
@@ -113,6 +126,131 @@ async function downloadIcon(itemId: string, name?: string, lang?: string) {
   } finally {
     await removeFileIfExists(pending).catch(() => undefined);
   }
+}
+
+async function downloadRelicIcon(params: {
+  cacheKey: string;
+  iconPath: string;
+  setName?: string;
+  slotNumber?: number;
+  lang?: string;
+}) {
+  await ensureVersionedCacheDir(cacheDir);
+  const path = `${cacheDir}/${params.cacheKey}`;
+  const pending = `${path}.${crypto.randomUUID()}.tmp`;
+  try {
+    if (params.setName && params.slotNumber) {
+      const set = await resolveWikiArtifactSet(
+        "hkrpg",
+        params.setName,
+        params.lang
+      ).catch(() => undefined);
+      const list = set?.listIcons;
+      if (list?.length) {
+        let index = -1;
+        if (
+          list.length === 4 &&
+          params.slotNumber >= 1 &&
+          params.slotNumber <= 4
+        ) {
+          index = params.slotNumber - 1;
+        } else if (
+          list.length === 2 &&
+          params.slotNumber >= 5 &&
+          params.slotNumber <= 6
+        ) {
+          index = params.slotNumber - 5;
+        } else if (list.length >= params.slotNumber) {
+          index = params.slotNumber - 1;
+        }
+        const url = index >= 0 ? list[index] : undefined;
+        if (url) {
+          const data = await fetchIconWithCurl(url, pending);
+          if (data) {
+            await Neutralino.filesystem.moveFile(
+              resolve(pending),
+              resolve(path)
+            );
+            return data;
+          }
+        }
+      }
+    }
+    return await fetchLegacyIcon(params.iconPath);
+  } finally {
+    await removeFileIfExists(pending).catch(() => undefined);
+  }
+}
+
+function drainRelicDownloads() {
+  while (relicWorkers < parallelRelicDownloads) {
+    const work = relicQueue.shift();
+    if (!work) return;
+    relicWorkers++;
+    void downloadRelicIcon(work)
+      .catch(() => undefined)
+      .then(data => {
+        relicDownloads.delete(work.cacheKey);
+        relicWorkers--;
+        work.complete(data);
+        drainRelicDownloads();
+      });
+  }
+}
+
+function queueRelicDownload(params: {
+  cacheKey: string;
+  iconPath: string;
+  setName?: string;
+  slotNumber?: number;
+  lang?: string;
+}) {
+  const existing = relicDownloads.get(params.cacheKey);
+  if (existing) return existing;
+  const task = new Promise<ArrayBuffer | undefined>(complete => {
+    relicQueue.push({ ...params, complete });
+  });
+  relicDownloads.set(params.cacheKey, task);
+  drainRelicDownloads();
+  return task;
+}
+
+function relicCacheKey(iconPath: string) {
+  const clean = iconPath.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `relic-${clean}.img`;
+}
+
+export function readCachedHkrpgRelicPortrait(
+  iconPath: string,
+  options: { setName?: string; slotNumber?: number; lang?: string } = {}
+) {
+  const path = iconPath.trim();
+  if (!path) return;
+  const cacheKey = relicCacheKey(path);
+  const loaded = relicImages.get(cacheKey);
+  if (loaded) return loaded;
+  const current = (async () => {
+    await ensureVersionedCacheDir(cacheDir);
+    const file = `${cacheDir}/${cacheKey}`;
+    const cached = await readBinary(file).catch(() => undefined);
+    if (cached) {
+      if (detectImageMime(cached)) return iconObjectUrl(cached);
+      await removeFileIfExists(file).catch(() => undefined);
+    }
+    const data = await queueRelicDownload({
+      cacheKey,
+      iconPath: path,
+      setName: options.setName,
+      slotNumber: options.slotNumber,
+      lang: options.lang,
+    });
+    return data ? iconObjectUrl(data) : undefined;
+  })().catch(() => undefined);
+  relicImages.set(cacheKey, current);
+  void current.then(url => {
+    if (!url) relicImages.delete(cacheKey);
+  });
+  return current;
 }
 
 function drainDownloads() {

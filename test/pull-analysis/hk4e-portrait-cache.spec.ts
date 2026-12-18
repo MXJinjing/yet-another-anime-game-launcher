@@ -25,7 +25,7 @@ vi.mock("@src/constants/yaaglm-config.secret.json", () => ({
       hk4e: {
         api: "https://sg-wiki-api.example.test/wapi/hk4e-list",
         app: "hk4e",
-        menus: { character: "2", weapon: "4" },
+        menus: { character: "2", weapon: "4", artifact: "5" },
       },
       hkrpg: {
         api: "https://sg-wiki-api.example.test/wapi/hkrpg-list",
@@ -294,5 +294,53 @@ it("looks up catalog-missing items on the wiki by item id", async () => {
   expect(request.join(" ")).toContain('"menu_id":"2"');
   expect(exec2).toHaveBeenCalledOnce();
   expect(files.get(root + "item-10099999.img")).toBe(png);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("resolves artifact piece icons from the artifact set wiki page", async () => {
+  const { files } = localCache();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(exec).mockResolvedValue(
+    response({
+      retcode: 0,
+      data: {
+        list: [
+          {
+            name: "逐影猎人",
+            icon_url: "https://upload-static.example.test/set.png",
+            display_field: {
+              flower_of_life_icon_url:
+                "https://upload-static.example.test/relic-flower.png",
+            },
+          },
+        ],
+        total: "1",
+      },
+    })
+  );
+  vi.mocked(exec2).mockImplementation(async parts => {
+    const args = parts.map(String);
+    expect(args).toContain(
+      "https://upload-static.example.test/relic-flower.png"
+    );
+    files.set(args[args.indexOf("--output") + 1], png);
+    return success;
+  });
+  const { readCachedHk4ePortrait } = await import(
+    "../../src/pull-analysis/hk4e-portrait-cache"
+  );
+
+  await expect(
+    readCachedHk4ePortrait("UI_RelicIcon_15031_1.png", {
+      artifactSetId: "15031",
+      artifactSlot: "flower",
+      lang: "zh-cn",
+    })
+  ).resolves.toBe("blob:portrait");
+  const request = vi.mocked(exec).mock.calls[0][0].map(String).join(" ");
+  expect(request).toContain('"menu_id":"5"');
+  expect(request).toContain("x-rpc-wiki_app: hk4e");
+  expect(files.get(root + "UI_RelicIcon_15031_1.png")).toBe(png);
   expect(fetch).not.toHaveBeenCalled();
 });

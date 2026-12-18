@@ -106,7 +106,8 @@ export function ensureVersionedCacheDir(cacheDir: string) {
 export async function fetchIconWithCurl(
   url: string,
   pendingPath: string,
-  timeoutSeconds = 15
+  timeoutSeconds = 15,
+  userAgent?: string
 ) {
   await exec2([
     "/usr/bin/curl",
@@ -123,6 +124,7 @@ export async function fetchIconWithCurl(
     String(timeoutSeconds),
     "--max-filesize",
     String(maxIconBytes),
+    ...(userAgent ? ["--user-agent", userAgent] : []),
     "--output",
     resolve(pendingPath),
     url,

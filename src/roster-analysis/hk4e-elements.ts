@@ -128,4 +128,5 @@ export const hk4eElements: Record<string, string> = {
   "10000903": "雷",
   "10000904": "火",
   "11000046": "冰",
+  "10000150": "冰",
 };
