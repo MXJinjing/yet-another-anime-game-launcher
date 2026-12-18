@@ -140,10 +140,27 @@ export type RosterArtifact = {
 };
 
 export type RosterSkill = {
+  skillId?: string;
   name?: string;
   kind?: string;
   level: number;
   maxLevel?: number;
+};
+
+export type RosterPanel = {
+  hp: number;
+  atk: number;
+  def: number;
+  baseHp?: number;
+  baseAtk?: number;
+  baseDef?: number;
+  critRate: number;
+  critDmg: number;
+  energyRecharge: number;
+  elementalMastery: number;
+  elementDmgBonus: number;
+  physicalDmgBonus: number;
+  healingBonus?: number;
 };
 
 export type RosterCharacter = {
@@ -156,8 +173,10 @@ export type RosterCharacter = {
   specialty?: string;
   level: number;
   maxLevel: number;
+  ascension?: number;
   constellation: number;
   constellationMax: number;
+  panel?: RosterPanel;
   weapon?: RosterWeapon;
   skills: number[];
   skillDetails?: RosterSkill[];
