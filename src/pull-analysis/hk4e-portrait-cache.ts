@@ -27,12 +27,19 @@ import {
 } from "./wiki-catalog";
 
 const cacheDir = "pull-analysis-hk4e-portraits";
+const portraitMirrorBase = "https://enka.network/ui/";
 const images = new Map<string, Promise<string | undefined>>();
 const downloads = new Map<string, Promise<ArrayBuffer | undefined>>();
 type PortraitSource =
   | { type: "icon"; file: string }
   | { type: "wiki"; itemId: string; name?: string; lang?: string }
-  | { type: "artifact"; setId: string; slot: WikiArtifactSlot; lang?: string };
+  | {
+      type: "artifact";
+      file: string;
+      setId: string;
+      slot: WikiArtifactSlot;
+      lang?: string;
+    };
 type PortraitRequest = {
   cacheKey: string;
   source: PortraitSource;
@@ -49,23 +56,17 @@ let workers = 0;
 let maintenance: Promise<void> | undefined;
 
 async function fetchPortrait(
-  file: string
+  url: URL
 ): Promise<ArrayBuffer | "missing" | undefined> {
-  const category = file.startsWith("UI_AvatarIcon_")
-    ? "character_icon"
-    : "equip";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(
-      new URL(`${category}/${file}`, hk4ePortraitBase),
-      {
-        credentials: "omit",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        signal: controller.signal,
-      }
-    );
+    const response = await fetch(url, {
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    });
     if (response.status === 404) return "missing";
     if (!response.ok || !response.body) return;
     const reader = response.body.getReader();
@@ -95,6 +96,24 @@ async function fetchPortrait(
   }
 }
 
+async function fetchMirrorPortrait(file: string) {
+  const data = await fetchPortrait(new URL(file, portraitMirrorBase)).catch(
+    () => undefined
+  );
+  return data && data !== "missing" ? data : undefined;
+}
+
+async function fetchDirectPortrait(file: string) {
+  const category = file.startsWith("UI_AvatarIcon_")
+    ? "character_icon"
+    : "equip";
+  const primary = await fetchPortrait(
+    new URL(`${category}/${file}`, hk4ePortraitBase)
+  ).catch(() => undefined);
+  if (primary && primary !== "missing") return primary;
+  return fetchMirrorPortrait(file);
+}
+
 async function cacheImage(path: string, pending: string, data?: ArrayBuffer) {
   if (data) await writeBinary(pending, data);
   await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
@@ -106,7 +125,12 @@ async function downloadRequest(request: PortraitRequest) {
   const pending = `${path}.${crypto.randomUUID()}.tmp`;
   try {
     if (request.source.type === "artifact") {
-      const { setId, slot, lang } = request.source;
+      const { file, setId, slot, lang } = request.source;
+      const direct = await fetchMirrorPortrait(file);
+      if (direct) {
+        await cacheImage(path, pending, direct);
+        return direct;
+      }
       const set = hk4eArtifactSet(setId);
       if (!set) return;
       const entry = await resolveWikiArtifactSet("hk4e", set.name, lang).catch(
@@ -114,21 +138,25 @@ async function downloadRequest(request: PortraitRequest) {
       );
       const wikiURL = entry?.slotIcons?.[slot];
       if (!wikiURL) return;
-      const data = await fetchIconWithCurl(wikiURL, pending);
+      const data = await fetchIconWithCurl(wikiURL, pending).catch(
+        () => undefined
+      );
       if (!data) return;
       await cacheImage(path, pending);
       return data;
     }
     if (request.source.type === "icon") {
       const { file } = request.source;
-      const primary = await fetchPortrait(file);
-      if (primary && primary !== "missing") {
-        await cacheImage(path, pending, primary);
-        return primary;
+      const direct = await fetchDirectPortrait(file);
+      if (direct) {
+        await cacheImage(path, pending, direct);
+        return direct;
       }
       const wikiURL = hk4eWikiPortraitUrl(file);
       if (!wikiURL) return;
-      const data = await fetchIconWithCurl(wikiURL, pending, 8);
+      const data = await fetchIconWithCurl(wikiURL, pending, 8).catch(
+        () => undefined
+      );
       if (!data) return;
       await cacheImage(path, pending);
       return data;
@@ -273,6 +301,7 @@ export function readCachedHk4ePortrait(
       cacheKey: file,
       source: {
         type: "artifact",
+        file,
         setId: options.artifactSetId,
         slot: options.artifactSlot,
         lang: options.lang,
