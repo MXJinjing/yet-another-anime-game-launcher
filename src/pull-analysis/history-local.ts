@@ -6,8 +6,8 @@ import {
   resolveSidecarPath,
 } from "@platform/neutralino";
 import { exec2 } from "@runtime/command-runner";
-import type { Pull } from "./uigf";
-import type { PullGame } from "./games";
+import { uidTimezone, type PullGame } from "./games";
+import { exportUigf, parseUigf, type GachaArchive, type Pull } from "./uigf";
 
 export type OnlineHistoryStatus =
   | "complete"
@@ -18,10 +18,12 @@ export type OnlineHistoryStatus =
   | "unavailable"
   | "incomplete";
 
+type HistoryPull = Omit<Pull, "item_id"> & { item_id?: string };
+
 export type HistoryReply = (
   | {
       state: "ok";
-      accounts: { uid: string; lang?: string; list: Pull[] }[];
+      accounts: { uid: string; lang?: string; list: HistoryPull[] }[];
       source?: "online";
     }
   | { state: "no-history" | "invalid" | "unavailable" }
@@ -78,6 +80,28 @@ function historyProgressReader(
       }
     }
   };
+}
+
+export function archiveFromHistoryReply(
+  game: PullGame,
+  reply: Extract<HistoryReply, { state: "ok" }>,
+  catalogByName?: ReadonlyMap<string, string>
+): GachaArchive {
+  const accounts = reply.accounts.map(account => ({
+    uid: account.uid,
+    timezone: uidTimezone(account.uid),
+    lang: historyAccountLanguage(account.lang),
+    sources: ["game"] as ("file" | "game")[],
+    list: account.list.map(pull => ({
+      ...pull,
+      item_id:
+        pull.item_id || catalogByName?.get((pull.name ?? "").trim()) || "",
+    })),
+  }));
+  return parseUigf(
+    exportUigf({ [game]: accounts } as GachaArchive, true),
+    true
+  );
 }
 
 export async function readGameHistory(

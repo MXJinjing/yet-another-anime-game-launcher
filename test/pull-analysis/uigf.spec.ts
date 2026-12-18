@@ -119,6 +119,18 @@ describe("UIGF v4.2", () => {
     expect(parseUigf(exported)).toEqual(archive);
   });
 
+  it("accepts an unknown item ID only when reopened from the local game archive", () => {
+    const localPull = { ...pull, item_id: "", name: "未来角色" };
+    const document = {
+      info,
+      hk4e: [{ ...account, list: [localPull] }],
+    };
+    expect(
+      parseUigf(JSON.stringify(document), true).hk4e?.[0].list[0]
+    ).toMatchObject({ item_id: "", name: "未来角色" });
+    expect(() => parseUigf(JSON.stringify(document))).toThrow();
+  });
+
   it("imports HSR records that omit gacha_id", () => {
     const archive = parseUigf(
       JSON.stringify({

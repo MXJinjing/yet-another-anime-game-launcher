@@ -3,9 +3,11 @@ import { getGameUserDataFolder } from "@src/clients/game-data-paths";
 import { readDirectory, resolveSidecarPath } from "@platform/neutralino";
 import { exec2 } from "@runtime/command-runner";
 import {
+  archiveFromHistoryReply,
   historyAccountLanguage,
   readGameHistory,
 } from "../../src/pull-analysis/history-local";
+import { exportUigf, parseUigf } from "../../src/pull-analysis/uigf";
 
 vi.mock("@src/clients/game-data-paths", () => ({
   getGameUserDataFolder: vi.fn(() => "Company/Client"),
@@ -32,6 +34,54 @@ it("uses the record language and falls back to zh-cn", () => {
   expect(historyAccountLanguage(" ja-jp ")).toBe("ja-jp");
   expect(historyAccountLanguage(undefined)).toBe("zh-cn");
   expect(historyAccountLanguage("")).toBe("zh-cn");
+});
+
+it("keeps game history records whose item is missing from the local catalog", () => {
+  const reply = {
+    state: "ok" as const,
+    accounts: [
+      {
+        uid: "100000001",
+        lang: "zh-cn",
+        list: [
+          {
+            id: "15",
+            gacha_type: "301",
+            uigf_gacha_type: "301",
+            time: "2026-11-22 11:00:00",
+            rank_type: "5",
+            name: "未来角色",
+            item_type: "角色",
+            count: "1",
+          },
+        ],
+      },
+    ],
+  };
+  const unknown = archiveFromHistoryReply(
+    "hk4e",
+    reply,
+    new Map([["已有角色", "10000116"]])
+  );
+  expect(unknown.hk4e?.[0].list[0].item_id).toBe("");
+  expect(
+    parseUigf(exportUigf(unknown, true), true).hk4e?.[0].list[0].name
+  ).toBe("未来角色");
+
+  const known = archiveFromHistoryReply(
+    "hk4e",
+    {
+      ...reply,
+      accounts: [
+        {
+          ...reply.accounts[0],
+          list: [{ ...reply.accounts[0].list[0], name: "已有角色" }],
+        },
+      ],
+    },
+    new Map([["已有角色", "10000116"]])
+  );
+  expect(known.hk4e?.[0].list[0].item_id).toBe("10000116");
 });
 
 it("passes only the configured local cache locations to the offline helper", async () => {
