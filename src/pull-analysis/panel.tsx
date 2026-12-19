@@ -14,7 +14,8 @@ import { pullPoolTabs, uidTimezone, type PullGame } from "./games";
 import { PullDashboard, pullPoolLabel } from "./pull-dashboard";
 import { PullSettings } from "./pull-settings";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
-import { initialCatalog } from "./hk4e-catalog";
+import { initialCatalog, type CatalogItem } from "./hk4e-catalog";
+import { loadHk4eCatalog } from "./hk4e-catalog-refresh";
 import {
   historyAccountLanguage,
   readGameHistory,
@@ -86,14 +87,17 @@ export function PullAnalysisDialog(props: {
     label: string;
     detail?: string;
   }>();
-  const catalogItems = new Map(
-    initialCatalog.items.map(item => [item.id, item])
+  const [catalogItemsList, setCatalogItemsList] = createSignal<
+    readonly CatalogItem[]
+  >(initialCatalog.items);
+  const catalogItems = createMemo(
+    () => new Map(catalogItemsList().map(item => [item.id, item] as const))
   );
-  const catalogByName = new Map(
-    initialCatalog.items.map(item => [item.name, item.id])
+  const catalogByName = createMemo(
+    () => new Map(catalogItemsList().map(item => [item.name, item.id] as const))
   );
-  const catalogByNameItems = new Map(
-    initialCatalog.items.map(item => [item.name, item])
+  const catalogByNameItems = createMemo(
+    () => new Map(catalogItemsList().map(item => [item.name, item] as const))
   );
   const [selectedUid, setSelectedUid] = createSignal("");
   const [poolType, setPoolType] = createSignal("");
@@ -166,6 +170,10 @@ export function PullAnalysisDialog(props: {
         if (opened) {
           setPoolType("");
           setVisiblePulls(50);
+          if (props.game === "hk4e")
+            void loadHk4eCatalog()
+              .then(items => setCatalogItemsList(items))
+              .catch(() => undefined);
         }
       }
     )
@@ -277,7 +285,7 @@ export function PullAnalysisDialog(props: {
       list: account.list.map(pull => ({
         ...pull,
         item_id:
-          pull.item_id || catalogByName.get((pull.name ?? "").trim()) || "",
+          pull.item_id || catalogByName().get((pull.name ?? "").trim()) || "",
       })),
     }));
     return parseUigf(
@@ -329,6 +337,10 @@ export function PullAnalysisDialog(props: {
                 )),
         });
         return;
+      }
+      if (props.game === "hk4e") {
+        const items = await loadHk4eCatalog();
+        setCatalogItemsList(items);
       }
       const incoming = archiveFromReply(reply);
       const count = reply.accounts.reduce(
@@ -725,9 +737,9 @@ export function PullAnalysisDialog(props: {
                 <PullDashboard
                   t={t}
                   game={props.game}
-                  catalog={props.game === "hk4e" ? catalogItems : undefined}
+                  catalog={props.game === "hk4e" ? catalogItems() : undefined}
                   catalogByName={
-                    props.game === "hk4e" ? catalogByNameItems : undefined
+                    props.game === "hk4e" ? catalogByNameItems() : undefined
                   }
                   accounts={accounts()}
                   account={report().account}

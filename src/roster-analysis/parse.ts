@@ -1,8 +1,5 @@
 import { hk4eArtifactSet } from "../pull-analysis/hk4e-artifacts";
-import {
-  initialCatalog,
-  type CatalogItem,
-} from "../pull-analysis/hk4e-catalog";
+import { hk4eCatalogItemById } from "../pull-analysis/hk4e-catalog-refresh";
 import { hk4eElements } from "./hk4e-elements";
 import { napAgents, napDiscs, napProperties, napWeapons } from "./nap-catalog";
 import { clamp, finalizeRosterCharacter, inferStatKey } from "./score";
@@ -20,10 +17,6 @@ import {
   type RosterStatKey,
   type RosterWeapon,
 } from "./types";
-
-const hk4eCatalog = new Map<string, CatalogItem>(
-  initialCatalog.items.map(item => [item.id, item])
-);
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -246,7 +239,7 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
   const avatarId = integer(avatar.avatarId, 0);
   if (avatarId <= 0) return undefined;
   const id = String(avatarId);
-  const catalogItem = hk4eCatalog.get(id);
+  const catalogItem = hk4eCatalogItemById(id);
   const propMap = record(avatar.propMap);
   const levelProp = record(propMap?.["4001"]);
   const level = clamp(integer(levelProp?.val ?? levelProp?.ival, 1), 1, 90);
@@ -265,7 +258,7 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
     const type = text(flat?.itemType);
     if (type === "ITEM_WEAPON") {
       const itemId = integer(equip.itemId, 0);
-      const item = itemId > 0 ? hk4eCatalog.get(String(itemId)) : undefined;
+      const item = itemId > 0 ? hk4eCatalogItemById(String(itemId)) : undefined;
       const weaponData = record(equip.weapon);
       const affixMap = record(weaponData?.affixMap);
       const affixValues = affixMap
