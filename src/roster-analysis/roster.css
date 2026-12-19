@@ -1480,3 +1480,236 @@ img.roster-artifact-title-icon,
     gap: 4px;
   }
 }
+
+.roster-damage-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 14px;
+  background: var(--miyo-panel);
+}
+
+.roster-damage-source {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--miyo-accent) 14%, transparent);
+  color: var(--miyo-accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.roster-damage-source[data-source="estimated"] {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #b45309;
+}
+
+.roster-damage-note {
+  margin: 0;
+  color: var(--miyo-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.roster-damage-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.roster-damage-manual {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.roster-damage-conditions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+}
+
+.roster-damage-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.roster-damage-field > span {
+  color: var(--miyo-muted);
+  font-size: 10px;
+}
+
+.roster-damage-field select,
+.roster-damage-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 8px;
+  background: var(--miyo-panel);
+  color: var(--miyo-text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.roster-damage-field select:focus-visible,
+.roster-damage-field input:focus-visible {
+  border-color: var(--miyo-accent);
+  outline: 2px solid color-mix(in srgb, var(--miyo-accent) 26%, transparent);
+  outline-offset: 1px;
+}
+
+.roster-damage-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.roster-damage-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--miyo-line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--miyo-line) 24%, transparent);
+}
+
+.roster-damage-result span {
+  color: var(--miyo-muted);
+  font-size: 10px;
+}
+
+.roster-damage-result strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.roster-damage-result--primary {
+  border-color: color-mix(in srgb, var(--miyo-accent) 46%, var(--miyo-line));
+  background: color-mix(in srgb, var(--miyo-accent) 12%, transparent);
+}
+
+.roster-damage-result--primary strong {
+  color: var(--miyo-accent);
+  font-size: 24px;
+}
+
+.roster-damage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.roster-damage-meta span {
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--miyo-line) 30%, transparent);
+  color: var(--miyo-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-damage-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+  gap: 6px;
+}
+
+.roster-damage-panel > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--miyo-line) 26%, transparent);
+}
+
+.roster-damage-panel span {
+  color: var(--miyo-muted);
+  font-size: 10px;
+}
+
+.roster-damage-panel strong {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-damage-pieces {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.roster-damage-pieces h4 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.roster-damage-pieces p {
+  margin: 0;
+  color: var(--miyo-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.roster-damage-pieces ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roster-damage-pieces li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--miyo-line) 26%, transparent);
+  font-size: 11px;
+}
+
+.roster-damage-piece-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.roster-damage-piece-name em {
+  flex: none;
+  color: var(--miyo-muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.roster-damage-piece-loss {
+  flex: none;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-damage-piece-loss[data-zero="true"] {
+  color: var(--miyo-muted);
+  font-weight: 500;
+}
+
+@media (max-width: 560px) {
+  .roster-damage-results {
+    grid-template-columns: 1fr;
+  }
+}

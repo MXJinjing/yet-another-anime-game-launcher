@@ -20,6 +20,7 @@ import {
   rosterDataSources,
   writeRosterConsent,
 } from "./privacy";
+import { RosterDamagePanel } from "./damage-panel";
 import { RosterElementBadge, RosterSlotIcon } from "./roster-icons";
 import { readCachedNapPortrait } from "./nap-portrait-cache";
 import {
@@ -1526,6 +1527,10 @@ function RosterDetail(props: {
             </div>
           </section>
         )}
+      </Show>
+
+      <Show when={props.game === "hk4e"}>
+        <RosterDamagePanel character={character()} chinese={props.chinese} />
       </Show>
 
       <div class="roster-detail-columns">

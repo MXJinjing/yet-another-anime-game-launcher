@@ -9,6 +9,7 @@ import {
   type RosterArtifactSlotKey,
   type RosterCharacter,
   type RosterGame,
+  type RosterPanel,
   type RosterProfile,
   type RosterResult,
   type RosterSetBonus,
@@ -233,6 +234,55 @@ function sortCharacters(characters: RosterCharacter[]) {
   );
 }
 
+const hk4eElementDmgKeys: Record<string, string> = {
+  火: "40",
+  雷: "41",
+  水: "42",
+  草: "43",
+  风: "44",
+  岩: "45",
+  冰: "46",
+};
+
+function hk4eFightPanel(
+  raw: unknown,
+  element?: string
+): RosterPanel | undefined {
+  const fight = record(raw);
+  if (!fight) return undefined;
+  const hp = numeric(fight["2000"]);
+  const atk = numeric(fight["2001"]);
+  const def = numeric(fight["2002"]);
+  if (hp === undefined || atk === undefined || def === undefined)
+    return undefined;
+  const pct = (key: string) => {
+    const value = numeric(fight[key]);
+    return value === undefined ? undefined : value * 100;
+  };
+  const baseHp = numeric(fight["1"]);
+  const baseAtk = numeric(fight["4"]);
+  const baseDef = numeric(fight["7"]);
+  const elementKey = element ? hk4eElementDmgKeys[element] : undefined;
+  const elementDmgBonus = elementKey ? pct(elementKey) ?? 0 : 0;
+  const physicalDmgBonus = pct("30") ?? 0;
+  const healingBonus = pct("26");
+  return {
+    hp,
+    atk,
+    def,
+    ...(baseHp === undefined ? {} : { baseHp }),
+    ...(baseAtk === undefined ? {} : { baseAtk }),
+    ...(baseDef === undefined ? {} : { baseDef }),
+    critRate: pct("20") ?? 5,
+    critDmg: pct("22") ?? 50,
+    energyRecharge: pct("23") ?? 100,
+    elementalMastery: numeric(fight["28"]) ?? 0,
+    elementDmgBonus,
+    physicalDmgBonus,
+    ...(healingBonus === undefined ? {} : { healingBonus }),
+  };
+}
+
 function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
   const avatar = record(value);
   if (!avatar) return undefined;
@@ -240,13 +290,20 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
   if (avatarId <= 0) return undefined;
   const id = String(avatarId);
   const catalogItem = hk4eCatalogItemById(id);
+  const element = hk4eElements[id];
   const propMap = record(avatar.propMap);
   const levelProp = record(propMap?.["4001"]);
   const level = clamp(integer(levelProp?.val ?? levelProp?.ival, 1), 1, 90);
+  const ascensionProp = record(propMap?.["1002"]);
+  const ascensionValue = numeric(ascensionProp?.val ?? ascensionProp?.ival);
   const constellation = Math.min(list(avatar.talentIdList).length, 6);
-  const skillLevels = Object.values(record(avatar.skillLevelMap) ?? {})
-    .map(value => integer(value, 0))
-    .filter(value => value > 0);
+  const skillEntries = Object.entries(record(avatar.skillLevelMap) ?? {})
+    .map(([skillId, value]) => ({
+      skillId,
+      level: integer(value, 0),
+    }))
+    .filter(entry => entry.level > 0);
+  const skillLevels = skillEntries.map(entry => entry.level);
 
   let weapon: RosterWeapon | undefined;
   const itemLevels: number[] = [];
@@ -364,20 +421,26 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
   const setOrder = [...setGroups.values()]
     .sort((left, right) => right.count - left.count)
     .map(group => group.setName);
+  const panel = hk4eFightPanel(avatar.fightPropMap, element);
   const base = {
     id,
     name: catalogItem?.name ?? `#${id}`,
     icon: catalogItem?.icon,
     rarity: rarity === undefined ? undefined : Math.trunc(rarity),
-    ...(hk4eElements[id] ? { element: hk4eElements[id] } : {}),
+    ...(element ? { element } : {}),
     level,
     maxLevel: 90,
+    ...(ascensionValue === undefined
+      ? {}
+      : { ascension: clamp(Math.trunc(ascensionValue), 0, 6) }),
     constellation,
     constellationMax: 6,
+    ...(panel ? { panel } : {}),
     weapon,
     skills: skillLevels,
-    skillDetails: skillLevels.map(skillLevel => ({
-      level: skillLevel,
+    skillDetails: skillEntries.map(entry => ({
+      skillId: entry.skillId,
+      level: entry.level,
       maxLevel: 10,
     })),
     itemLevels,

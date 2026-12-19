@@ -10,14 +10,14 @@ import { AppModal, AppModalButton } from "@src/components/app-modal";
 import settingsIcon from "@src/assets/icons/settings.svg";
 import { chooseSavePath } from "@platform/macos/save-dialog";
 import { open, readFile, writeFile } from "@platform/neutralino";
-import { pullPoolTabs, uidTimezone, type PullGame } from "./games";
+import { pullPoolTabs, type PullGame } from "./games";
 import { PullDashboard, pullPoolLabel } from "./pull-dashboard";
 import { PullSettings } from "./pull-settings";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
 import { initialCatalog, type CatalogItem } from "./hk4e-catalog";
 import { loadHk4eCatalog } from "./hk4e-catalog-refresh";
 import {
-  historyAccountLanguage,
+  archiveFromHistoryReply,
   readGameHistory,
   type HistoryProgress,
   type HistoryReply,
@@ -277,21 +277,7 @@ export function PullAnalysisDialog(props: {
   function archiveFromReply(
     reply: Extract<HistoryReply, { state: "ok" }>
   ): GachaArchive {
-    const accounts = reply.accounts.map(account => ({
-      uid: account.uid,
-      timezone: uidTimezone(account.uid),
-      lang: historyAccountLanguage(account.lang),
-      sources: ["game"] as ("file" | "game")[],
-      list: account.list.map(pull => ({
-        ...pull,
-        item_id:
-          pull.item_id || catalogByName().get((pull.name ?? "").trim()) || "",
-      })),
-    }));
-    return parseUigf(
-      exportUigf({ [props.game]: accounts } as GachaArchive, true),
-      true
-    );
+    return archiveFromHistoryReply(props.game, reply, catalogByName());
   }
 
   async function readGame(mode: "online" | "cache") {
