@@ -13,7 +13,10 @@ import {
 import { AppModalButton } from "@src/components/app-modal";
 import type { PullGame } from "./games";
 import type { CatalogItem } from "./hk4e-catalog";
-import { readCachedHk4ePortrait } from "./hk4e-portrait-cache";
+import {
+  hk4eDirectPortraitUrls,
+  readCachedHk4ePortrait,
+} from "./hk4e-portrait-cache";
 import { readCachedHkrpgPortrait } from "./hkrpg-portrait-cache";
 import { hk4eHardPity } from "./hk4e-rules";
 import { hkrpgHardPity } from "./hkrpg-rules";
@@ -260,9 +263,15 @@ export function PullDashboard(props: {
               lang: lang || undefined,
             })
     );
+    const direct = () => {
+      if (props.game !== "hk4e") return [];
+      const file = imageProps.row.item?.icon;
+      return file ? hk4eDirectPortraitUrls(file) : [];
+    };
     const icon = () => {
       const cached = local();
-      return cached && !failed().includes(cached) ? cached : undefined;
+      if (cached && !failed().includes(cached)) return cached;
+      return direct().find(url => !failed().includes(url));
     };
     return (
       <div
@@ -287,7 +296,9 @@ export function PullDashboard(props: {
               referrerpolicy="no-referrer"
               onError={event => {
                 const source = event.currentTarget.src;
-                setFailed(previous => [...previous, source]);
+                setFailed(previous =>
+                  previous.includes(source) ? previous : [...previous, source]
+                );
               }}
             />
           )}

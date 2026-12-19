@@ -28,6 +28,20 @@ import {
 
 const cacheDir = "pull-analysis-hk4e-portraits";
 const portraitMirrorBase = "https://enka.network/ui/";
+const portraitYattaBase = "https://gi.yatta.moe/assets/UI/";
+
+export function hk4eDirectPortraitUrls(file: string) {
+  const valid = hk4eIconFile(file);
+  if (!valid) return [];
+  const category = valid.startsWith("UI_AvatarIcon_")
+    ? "character_icon"
+    : "equip";
+  return [
+    new URL(valid, portraitMirrorBase).href,
+    new URL(valid, portraitYattaBase).href,
+    new URL(`${category}/${valid}`, hk4ePortraitBase).href,
+  ];
+}
 const images = new Map<string, Promise<string | undefined>>();
 const downloads = new Map<string, Promise<ArrayBuffer | undefined>>();
 type PortraitSource =
@@ -115,8 +129,12 @@ async function fetchDirectPortrait(file: string) {
 }
 
 async function cacheImage(path: string, pending: string, data?: ArrayBuffer) {
-  if (data) await writeBinary(pending, data);
-  await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
+  try {
+    if (data) await writeBinary(pending, data);
+    await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
+  } catch {
+    // A valid image still renders from memory when local caching is unavailable.
+  }
 }
 
 async function downloadRequest(request: PortraitRequest) {
