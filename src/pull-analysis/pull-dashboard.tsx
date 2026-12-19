@@ -86,6 +86,7 @@ export function PullDashboard(props: {
   poolType: string | undefined;
   poolTabs: readonly string[];
   catalog?: ReadonlyMap<string, CatalogItem>;
+  catalogByName?: ReadonlyMap<string, CatalogItem>;
   visiblePulls: number;
   historyProgress?: string;
   historyControls?: JSX.Element;
@@ -110,7 +111,12 @@ export function PullDashboard(props: {
     )
   );
   const report = createMemo(() =>
-    createPullReport(props.account, props.game, props.catalog)
+    createPullReport(
+      props.account,
+      props.game,
+      props.catalog,
+      props.catalogByName
+    )
   );
   const pool = createMemo(() =>
     report().pools.find(entry => entry.type === props.poolType)
@@ -232,14 +238,15 @@ export function PullDashboard(props: {
     const [local] = createResource(
       () => {
         const pull = imageProps.row.pull;
+        const item = imageProps.row.item;
         const label = pull.name?.trim() || name(imageProps.row);
         const lang = props.account.lang ?? "";
         return props.game === "hkrpg"
           ? ([props.game, pull.item_id, "", label, lang] as const)
           : ([
               props.game,
-              pull.item_id,
-              imageProps.row.item?.icon ?? "",
+              pull.item_id || item?.id || "",
+              item?.icon ?? "",
               label,
               lang,
             ] as const);

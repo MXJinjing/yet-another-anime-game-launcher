@@ -38,6 +38,23 @@ describe("pull report", () => {
     expect(missing.rank_type).toBeUndefined();
   });
 
+  it("resolves a catalog item and portrait source by name when item_id is missing", () => {
+    const missing = pull("2", "5", { item_id: "", name: "Named Five" });
+    const item = {
+      id: "10000143",
+      rank: "5",
+      name: "Named Five",
+      icon: "UI_AvatarIcon_NamedFive.png",
+    };
+    const report = createPullReport(
+      account([missing]),
+      "hk4e",
+      new Map(),
+      new Map([[item.name, item]])
+    );
+    expect(report.pools[0].rows[0].item).toEqual(item);
+  });
+
   it("keeps the chronology and draw distance between five-star cycles", () => {
     const record = account([
       pull("4", "5"),

@@ -20,13 +20,17 @@ const knownRank = (rank?: string) => /^[345]$/.test(rank ?? "");
 export function createPullReport(
   account: Account,
   game: PullGame,
-  catalog?: ReadonlyMap<string, CatalogItem>
+  catalog?: ReadonlyMap<string, CatalogItem>,
+  catalogByName?: ReadonlyMap<string, CatalogItem>
 ) {
   const items = game === "hk4e" ? catalog : undefined;
+  const byName = game === "hk4e" ? catalogByName : undefined;
+  const itemFor = (pull: Pull) =>
+    items?.get(pull.item_id) ?? byName?.get((pull.name ?? "").trim());
   const list = items
     ? account.list.map(pull => {
         if (knownRank(pull.rank_type)) return pull;
-        const rank = items.get(pull.item_id)?.rank;
+        const rank = itemFor(pull)?.rank;
         return knownRank(rank) ? { ...pull, rank_type: rank } : pull;
       })
     : account.list;
@@ -40,7 +44,7 @@ export function createPullReport(
     let nextGuaranteed: boolean | undefined;
     const featuredIntervals: number[] = [];
     const rows = pool.pulls.map(pull => {
-      const row: PullReportRow = { pull, item: items?.get(pull.item_id) };
+      const row: PullReportRow = { pull, item: itemFor(pull) };
       if (!knownRank(pull.rank_type)) {
         sinceTop = undefined;
         sinceFour = undefined;

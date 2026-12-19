@@ -92,6 +92,9 @@ export function PullAnalysisDialog(props: {
   const catalogByName = new Map(
     initialCatalog.items.map(item => [item.name, item.id])
   );
+  const catalogByNameItems = new Map(
+    initialCatalog.items.map(item => [item.name, item])
+  );
   const [selectedUid, setSelectedUid] = createSignal("");
   const [poolType, setPoolType] = createSignal("");
   const [visiblePulls, setVisiblePulls] = createSignal(50);
@@ -273,7 +276,8 @@ export function PullAnalysisDialog(props: {
       sources: ["game"] as ("file" | "game")[],
       list: account.list.map(pull => ({
         ...pull,
-        item_id: pull.item_id || catalogByName.get(pull.name ?? "") || "",
+        item_id:
+          pull.item_id || catalogByName.get((pull.name ?? "").trim()) || "",
       })),
     }));
     return parseUigf(
@@ -722,6 +726,9 @@ export function PullAnalysisDialog(props: {
                   t={t}
                   game={props.game}
                   catalog={props.game === "hk4e" ? catalogItems : undefined}
+                  catalogByName={
+                    props.game === "hk4e" ? catalogByNameItems : undefined
+                  }
                   accounts={accounts()}
                   account={report().account}
                   historyProgress={syncing() ? syncProgressText() : undefined}
