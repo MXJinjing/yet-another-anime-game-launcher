@@ -199,11 +199,13 @@ export function mergeGachaArchives(
       for (const entry of source.list) {
         const id = entry.id.replace(/^0+(?=\d)/, "");
         const existing = target.pulls.get(id);
-        target.pulls.set(id, {
+        const merged = {
           ...entry,
           time: convertTime(entry.time, source.timezone, target.timezone),
           ...existing,
-        });
+        };
+        if (!merged.item_id && entry.item_id) merged.item_id = entry.item_id;
+        target.pulls.set(id, merged);
       }
     }
     if (accounts.size) {

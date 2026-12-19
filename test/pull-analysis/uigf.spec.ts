@@ -179,6 +179,15 @@ describe("UIGF v4.2", () => {
     expect(merged.nap?.[0].list).toHaveLength(1);
   });
 
+  it("backfills an empty local item_id when incoming records have it", () => {
+    const legacy = { ...pull, item_id: "" };
+    const merged = mergeGachaArchives(
+      { hk4e: [{ ...account, list: [legacy] }] },
+      { hk4e: [{ ...account, list: [pull] }] }
+    );
+    expect(merged.hk4e?.[0].list[0].item_id).toBe(pull.item_id);
+  });
+
   it("preserves the latest local update time per UID and omits it from exchange files", () => {
     const first = { ...account, updatedAt: 1_800_000_000_000 };
     const second = {

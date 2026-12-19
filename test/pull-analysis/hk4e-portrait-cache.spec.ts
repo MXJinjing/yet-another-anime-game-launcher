@@ -137,12 +137,11 @@ it("uses the Wiki image for a 404 and caches it beside regular images", async ()
 
   await Promise.all([maintainHk4ePortraits(), maintainHk4ePortraits()]);
   expect(
-    fetch.mock.calls
-      .map(([url]) => url.pathname.split("/").slice(-2).join("/"))
-      .sort()
+    fetch.mock.calls.map(([url]) => `${url.hostname}${url.pathname}`).sort()
   ).toEqual([
-    "character_icon/UI_AvatarIcon_Damaged.png",
-    "equip/UI_EquipIcon_Missing.png",
+    "cdn.example.test/character_icon/UI_AvatarIcon_Damaged.png",
+    "cdn.example.test/equip/UI_EquipIcon_Missing.png",
+    "enka.network/ui/UI_AvatarIcon_Damaged.png",
   ]);
   expect(
     fetch.mock.calls.every(([, options]) => options.credentials === "omit")
@@ -155,7 +154,54 @@ it("uses the Wiki image for a 404 and caches it beside regular images", async ()
   await expect(
     readCachedHk4ePortrait("UI_AvatarIcon_Damaged.png")
   ).resolves.toBe("blob:portrait");
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("falls back to the portrait mirror when the primary CDN is missing", async () => {
+  const { files, moveFile } = localCache();
+  const fetch = vi.fn(async (url: URL, _options: RequestInit) =>
+    url.hostname === "cdn.example.test"
+      ? new Response(null, { status: 404 })
+      : new Response(png)
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { readCachedHk4ePortrait } = await import(
+    "../../src/pull-analysis/hk4e-portrait-cache"
+  );
+
+  await expect(
+    readCachedHk4ePortrait("UI_AvatarIcon_Citlali.png")
+  ).resolves.toBe("blob:portrait");
+  expect(
+    fetch.mock.calls.map(([url]) => `${url.hostname}${url.pathname}`)
+  ).toEqual([
+    "cdn.example.test/character_icon/UI_AvatarIcon_Citlali.png",
+    "enka.network/ui/UI_AvatarIcon_Citlali.png",
+  ]);
+  expect(exec2).not.toHaveBeenCalled();
+  expect(moveFile).toHaveBeenCalledOnce();
+  expect(
+    new Uint8Array(files.get(root + "UI_AvatarIcon_Citlali.png")!)
+  ).toEqual(new Uint8Array(png));
+});
+
+it("tries the portrait mirror when the primary request throws", async () => {
+  localCache();
+  const fetch = vi.fn(async (url: URL) => {
+    if (url.hostname === "cdn.example.test") throw new Error("Network error");
+    return new Response(png);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const { readCachedHk4ePortrait } = await import(
+    "../../src/pull-analysis/hk4e-portrait-cache"
+  );
+
+  await expect(
+    readCachedHk4ePortrait("UI_EquipIcon_Sword_Dawn.png")
+  ).resolves.toBe("blob:portrait");
   expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[1][0].hostname).toBe("enka.network");
+  expect(exec2).not.toHaveBeenCalled();
 });
 
 it("starts archived items first and reserves capacity for the open report", async () => {
@@ -297,9 +343,35 @@ it("looks up catalog-missing items on the wiki by item id", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("loads artifact piece icons from the portrait mirror first", async () => {
+  const { files } = localCache();
+  const fetch = vi.fn(async (_url: URL) => new Response(png));
+  vi.stubGlobal("fetch", fetch);
+  const { readCachedHk4ePortrait } = await import(
+    "../../src/pull-analysis/hk4e-portrait-cache"
+  );
+
+  await expect(
+    readCachedHk4ePortrait("UI_RelicIcon_15031_1.png", {
+      artifactSetId: "15031",
+      artifactSlot: "flower",
+      lang: "zh-cn",
+    })
+  ).resolves.toBe("blob:portrait");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][0].href).toBe(
+    "https://enka.network/ui/UI_RelicIcon_15031_1.png"
+  );
+  expect(exec).not.toHaveBeenCalled();
+  expect(exec2).not.toHaveBeenCalled();
+  expect(new Uint8Array(files.get(root + "UI_RelicIcon_15031_1.png")!)).toEqual(
+    new Uint8Array(png)
+  );
+});
+
 it("resolves artifact piece icons from the artifact set wiki page", async () => {
   const { files } = localCache();
-  const fetch = vi.fn();
+  const fetch = vi.fn(async (_url: URL) => new Response(null, { status: 404 }));
   vi.stubGlobal("fetch", fetch);
   vi.mocked(exec).mockResolvedValue(
     response({
@@ -342,5 +414,8 @@ it("resolves artifact piece icons from the artifact set wiki page", async () => 
   expect(request).toContain('"menu_id":"5"');
   expect(request).toContain("x-rpc-wiki_app: hk4e");
   expect(files.get(root + "UI_RelicIcon_15031_1.png")).toBe(png);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][0].href).toBe(
+    "https://enka.network/ui/UI_RelicIcon_15031_1.png"
+  );
 });

@@ -1,4 +1,5 @@
 import { execQuiet, isCommandFailedError } from "@runtime/command-runner";
+import { loadHk4eCatalog } from "../pull-analysis/hk4e-catalog-refresh";
 import { parseRoster } from "./parse";
 import {
   RosterError,
@@ -109,6 +110,7 @@ export async function getRoster(
   const key = cacheKey(game, uid);
   const cached = cache.get(key);
   if (!options.force && cached && cached.expiresAt > now) return cached.value;
+  if (game === "hk4e") await loadHk4eCatalog().catch(() => undefined);
 
   let lastError: RosterError | undefined;
   for (const buildUrl of endpoints[game]) {

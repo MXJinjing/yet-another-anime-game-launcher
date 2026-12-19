@@ -71,6 +71,10 @@ function parseItems(items: unknown): CatalogItem[] {
   return parsed;
 }
 
+export function parseHk4eCatalogItems(items: unknown): CatalogItem[] {
+  return parseItems(items);
+}
+
 export const initialCatalog = {
   items: parseItems(
     bundledCatalog

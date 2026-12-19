@@ -13,7 +13,10 @@ import {
 import { AppModalButton } from "@src/components/app-modal";
 import type { PullGame } from "./games";
 import type { CatalogItem } from "./hk4e-catalog";
-import { readCachedHk4ePortrait } from "./hk4e-portrait-cache";
+import {
+  hk4eDirectPortraitUrls,
+  readCachedHk4ePortrait,
+} from "./hk4e-portrait-cache";
 import { readCachedHkrpgPortrait } from "./hkrpg-portrait-cache";
 import { hk4eHardPity } from "./hk4e-rules";
 import { hkrpgHardPity } from "./hkrpg-rules";
@@ -86,6 +89,7 @@ export function PullDashboard(props: {
   poolType: string | undefined;
   poolTabs: readonly string[];
   catalog?: ReadonlyMap<string, CatalogItem>;
+  catalogByName?: ReadonlyMap<string, CatalogItem>;
   visiblePulls: number;
   historyProgress?: string;
   historyControls?: JSX.Element;
@@ -110,7 +114,12 @@ export function PullDashboard(props: {
     )
   );
   const report = createMemo(() =>
-    createPullReport(props.account, props.game, props.catalog)
+    createPullReport(
+      props.account,
+      props.game,
+      props.catalog,
+      props.catalogByName
+    )
   );
   const pool = createMemo(() =>
     report().pools.find(entry => entry.type === props.poolType)
@@ -232,14 +241,15 @@ export function PullDashboard(props: {
     const [local] = createResource(
       () => {
         const pull = imageProps.row.pull;
+        const item = imageProps.row.item;
         const label = pull.name?.trim() || name(imageProps.row);
         const lang = props.account.lang ?? "";
         return props.game === "hkrpg"
           ? ([props.game, pull.item_id, "", label, lang] as const)
           : ([
               props.game,
-              pull.item_id,
-              imageProps.row.item?.icon ?? "",
+              pull.item_id || item?.id || "",
+              item?.icon ?? "",
               label,
               lang,
             ] as const);
@@ -253,9 +263,15 @@ export function PullDashboard(props: {
               lang: lang || undefined,
             })
     );
+    const direct = () => {
+      if (props.game !== "hk4e") return [];
+      const file = imageProps.row.item?.icon;
+      return file ? hk4eDirectPortraitUrls(file) : [];
+    };
     const icon = () => {
       const cached = local();
-      return cached && !failed().includes(cached) ? cached : undefined;
+      if (cached && !failed().includes(cached)) return cached;
+      return direct().find(url => !failed().includes(url));
     };
     return (
       <div
@@ -280,7 +296,9 @@ export function PullDashboard(props: {
               referrerpolicy="no-referrer"
               onError={event => {
                 const source = event.currentTarget.src;
-                setFailed(previous => [...previous, source]);
+                setFailed(previous =>
+                  previous.includes(source) ? previous : [...previous, source]
+                );
               }}
             />
           )}
