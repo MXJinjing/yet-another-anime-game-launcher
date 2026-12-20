@@ -4,6 +4,7 @@ import {
   createSignal,
   For,
   on,
+  onCleanup,
   Show,
 } from "solid-js";
 import {
@@ -16,6 +17,10 @@ import {
   type RosterDamageType,
 } from "./damage";
 import type { Hk4eTalentKind, Hk4eTalentScaling } from "./damage-data";
+import {
+  loadHk4eCharacterData,
+  needsHk4eCharacterRefresh,
+} from "./hk4e-character-refresh";
 import type { RosterCharacter } from "./types";
 
 const manualKey = "__manual__";
@@ -52,21 +57,51 @@ export function RosterDamagePanel(props: {
   const [extraDmgBonus, setExtraDmgBonus] = createSignal("0");
   const [extraCritRate, setExtraCritRate] = createSignal("0");
   const [extraCritDmg, setExtraCritDmg] = createSignal("0");
+  const [refreshVersion, setRefreshVersion] = createSignal(0);
+  const [loadingTalents, setLoadingTalents] = createSignal(
+    needsHk4eCharacterRefresh(props.character.id)
+  );
 
   createEffect(
     on(
       () => props.character.id,
-      () => setSelectedKey("")
+      characterId => {
+        setSelectedKey("");
+        let active = true;
+        onCleanup(() => {
+          active = false;
+        });
+        if (!needsHk4eCharacterRefresh(characterId)) {
+          setLoadingTalents(false);
+          return;
+        }
+        setLoadingTalents(true);
+        loadHk4eCharacterData(characterId)
+          .then(updated => {
+            if (active && updated) setRefreshVersion(value => value + 1);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (active) setLoadingTalents(false);
+          });
+      }
     )
   );
 
-  const resolved = createMemo(() => resolveHk4ePanel(props.character));
-  const options = createMemo(() => hk4eSkillOptions(props.character));
+  const resolved = createMemo(() => {
+    refreshVersion();
+    return resolveHk4ePanel(props.character);
+  });
+  const options = createMemo(() => {
+    refreshVersion();
+    return hk4eSkillOptions(props.character);
+  });
   const defaultOption = createMemo(() => {
     const panel = resolved()?.panel;
     if (!panel) return options()[0];
     return chooseDefaultHk4eSkillOption(options(), panel) ?? options()[0];
   });
+  const recognizing = () => loadingTalents() && options().length === 0;
   const manualMode = () =>
     options().length === 0 || selectedKey() === manualKey;
   const selectedOption = createMemo(() =>
@@ -195,10 +230,20 @@ export function RosterDamagePanel(props: {
             <span>{t("技能", "Skill")}</span>
             <select
               value={
-                manualMode() ? manualKey : selectedOption()?.key ?? manualKey
+                recognizing()
+                  ? "__loading__"
+                  : manualMode()
+                  ? manualKey
+                  : selectedOption()?.key ?? manualKey
               }
+              disabled={recognizing()}
               onChange={event => setSelectedKey(event.currentTarget.value)}
             >
+              <Show when={recognizing()}>
+                <option value="__loading__">
+                  {t("正在识别技能模板…", "Detecting skill templates…")}
+                </option>
+              </Show>
               <For each={optionGroups()}>
                 {group => (
                   <optgroup label={group.label}>
@@ -220,7 +265,7 @@ export function RosterDamagePanel(props: {
             </select>
           </label>
 
-          <Show when={manualMode()}>
+          <Show when={manualMode() && !recognizing()}>
             <div class="roster-damage-manual">
               <label class="roster-damage-field">
                 <span>{t("倍率属性", "Scaling stat")}</span>
