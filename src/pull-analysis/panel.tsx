@@ -13,6 +13,7 @@ import { open, readFile, writeFile } from "@platform/neutralino";
 import { pullPoolTabs, type PullGame } from "./games";
 import { PullDashboard, pullPoolLabel } from "./pull-dashboard";
 import { PullSettings } from "./pull-settings";
+import { BannerCountdown } from "./banner-countdown";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
 import { initialCatalog, type CatalogItem } from "./hk4e-catalog";
 import { loadHk4eCatalog } from "./hk4e-catalog-refresh";
@@ -668,6 +669,11 @@ export function PullAnalysisDialog(props: {
         maxWidth={1040}
       >
         <div class="pull-analysis-panel" style={panelTheme()}>
+          <BannerCountdown
+            game={props.game}
+            chinese={props.chinese}
+            opened={props.opened}
+          />
           <Show
             when={activeReport()}
             fallback={
