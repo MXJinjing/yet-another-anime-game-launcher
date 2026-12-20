@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { activeBanners } from "@src/pull-analysis/banner-schedule";
 import {
-  parseGenshinBannerEvents,
+  parseHk4eBannerEvents,
   parseHsrBannerAnnouncements,
   parseZzzBannerAnnouncements,
 } from "@src/pull-analysis/banner-schedule-refresh";
@@ -9,8 +9,8 @@ import {
 const now = Date.parse("2026-12-20T16:43:00+08:00");
 
 describe("automatic banner schedule parsing", () => {
-  it("parses Genshin character events with catalog names and icons", () => {
-    const entries = parseGenshinBannerEvents(
+  it("parses hk4e character events with catalog names and icons", () => {
+    const entries = parseHk4eBannerEvents(
       [
         {
           Name: "极夜初晓时",

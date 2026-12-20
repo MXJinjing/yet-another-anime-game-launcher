@@ -4,6 +4,7 @@ import {
   resolve,
   writeFile,
 } from "@platform/neutralino";
+import { bannerCatalog } from "@src/constants/yaaglm-config.secret.json";
 import { napAgents } from "@src/roster-analysis/nap-catalog";
 import { bannerSchedule, type BannerScheduleEntry } from "./banner-schedule";
 import { pullGames, type PullGame } from "./games";
@@ -13,12 +14,9 @@ import {
 } from "./hk4e-catalog-refresh";
 import { resolveWikiIconByName } from "./wiki-catalog";
 
-const genshinGachaURL =
-  "https://raw.githubusercontent.com/SnapHutaoRemasteringProject/Snap.Metadata/main/Genshin/CHS/GachaEvent.json";
-const hsrGachaURL =
-  "https://api-takumi-static.mihoyo.com/content_v2_user/app/1963de8dc19e461c/getContentList?iPage=1&iPageSize=200&sLangKey=zh-cn&isPreview=0&iChanId=257";
-const zzzGachaURL =
-  "https://api-takumi-static.mihoyo.com/content_v2_user/app/706fd13a87294881/getContentList?iChanId=279&iPageSize=50&iPage=1&sLangKey=zh-cn";
+const hk4eGachaURL = bannerCatalog.hk4eEvents;
+const hsrGachaURL = bannerCatalog.hkrpgAnnouncements;
+const zzzGachaURL = bannerCatalog.napAnnouncements;
 
 const scheduleCachePath = "pull-analysis-banner-schedule.json";
 const scheduleRefreshTtlMs = 30 * 60 * 1000;
@@ -145,13 +143,12 @@ function dedupeEntries(entries: readonly BannerScheduleEntry[]) {
   return result;
 }
 
-export function parseGenshinBannerEvents(
+export function parseHk4eBannerEvents(
   payload: unknown,
   catalog: readonly { id: string; name: string; icon?: string }[],
   now = Date.now()
 ) {
-  if (!Array.isArray(payload))
-    throw new Error("Invalid Genshin banner payload");
+  if (!Array.isArray(payload)) throw new Error("Invalid hk4e banner payload");
   const byId = new Map(catalog.map(item => [item.id, item] as const));
   const entries: BannerScheduleEntry[] = [];
   for (const value of payload) {
@@ -457,12 +454,12 @@ async function fetchJson(url: string) {
   }
 }
 
-async function fetchGenshin(now: number) {
+async function fetchHk4e(now: number) {
   const [payload, catalog] = await Promise.all([
-    fetchJson(genshinGachaURL),
+    fetchJson(hk4eGachaURL),
     loadHk4eCatalog(),
   ]);
-  return parseGenshinBannerEvents(
+  return parseHk4eBannerEvents(
     payload,
     catalog ?? currentHk4eCatalogItems(),
     now
@@ -518,7 +515,7 @@ async function fetchRemoteSchedule(
   previous: readonly BannerScheduleEntry[]
 ) {
   const tasks: [PullGame, Promise<BannerScheduleEntry[]>][] = [
-    ["hk4e", fetchGenshin(now)],
+    ["hk4e", fetchHk4e(now)],
     ["hkrpg", fetchHsr(now, previous)],
     ["nap", fetchZzz(now, previous)],
   ];
