@@ -156,6 +156,25 @@ function parseTalents(): Map<string, Hk4eTalentRow[]> {
 const characterStats = parseStats();
 const characterTalents = parseTalents();
 
+export function mergeHk4eCharacterData(
+  characterId: string,
+  data: {
+    stats?: Hk4eCharacterStats;
+    talents?: readonly Hk4eTalentRow[];
+  }
+) {
+  if (data.stats?.id === characterId && !characterStats.has(characterId))
+    characterStats.set(characterId, data.stats);
+  if (!characterTalents.get(characterId)?.length && data.talents?.length) {
+    const rows = data.talents.filter(row => row.characterId === characterId);
+    if (rows.length)
+      characterTalents.set(
+        characterId,
+        rows.map(row => ({ ...row, multipliers: [...row.multipliers] }))
+      );
+  }
+}
+
 export function hk4eCharacterStats(characterId: string) {
   return characterStats.get(characterId);
 }
