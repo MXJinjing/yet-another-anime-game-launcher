@@ -132,6 +132,26 @@ describe("NAP portrait cache", () => {
     expect(files.has("roster-analysis-nap-portraits/1011.img")).toBe(true);
   });
 
+  it("renders the downloaded portrait when local caching fails", async () => {
+    const { files } = setup();
+    const fetch = vi.fn(async () => new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(exec2).mockImplementation(async parts => {
+      const args = parts.map(String);
+      const output = args[args.indexOf("--output") + 1];
+      files.set(output, png);
+      return { pid: 1, exitCode: 0, stdErr: "", stdOut: "" };
+    });
+    vi.mocked(writeBinary).mockRejectedValue(new Error("Read-only cache"));
+    const { readCachedNapPortrait } = await import(
+      "../../src/roster-analysis/nap-portrait-cache"
+    );
+
+    await expect(readCachedNapPortrait("1011")).resolves.toBe(
+      "blob:nap-portrait"
+    );
+  });
+
   it("ignores agents outside the bundled icon map", async () => {
     setup();
     const { readCachedNapPortrait } = await import(
