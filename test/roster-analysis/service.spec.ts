@@ -35,6 +35,15 @@ describe("normalizeRosterUid", () => {
     expect(normalizeRosterUid("12345")).toBeNull();
     expect(normalizeRosterUid("abc123456")).toBeNull();
   });
+
+  it("accepts 8-10 digit UIDs for nap only", () => {
+    expect(normalizeRosterUid(" 12345678 ", "nap")).toBe("12345678");
+    expect(normalizeRosterUid("10000000", "nap")).toBe("10000000");
+    expect(normalizeRosterUid("1234567890", "nap")).toBe("1234567890");
+    expect(normalizeRosterUid("1234567", "nap")).toBeNull();
+    expect(normalizeRosterUid("12345678", "hk4e")).toBeNull();
+    expect(normalizeRosterUid("12345678", "hkrpg")).toBeNull();
+  });
 });
 
 describe("getRoster", () => {

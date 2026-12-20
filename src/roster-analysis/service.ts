@@ -29,14 +29,16 @@ type CacheEntry = {
 
 const cache = new Map<string, CacheEntry>();
 const UID_PATTERN = /^[1-9]\d{8,9}$/;
+const NAP_UID_PATTERN = /^[1-9]\d{7,9}$/;
 
 export function clearRosterCache() {
   cache.clear();
 }
 
-export function normalizeRosterUid(uid: string) {
+export function normalizeRosterUid(uid: string, game?: RosterGame) {
   const normalized = uid.trim();
-  return UID_PATTERN.test(normalized) ? normalized : null;
+  const pattern = game === "nap" ? NAP_UID_PATTERN : UID_PATTERN;
+  return pattern.test(normalized) ? normalized : null;
 }
 
 function statusError(status: number): RosterError {
@@ -104,7 +106,7 @@ export async function getRoster(
   uidInput: string,
   options: { force?: boolean; now?: number } = {}
 ): Promise<RosterResult> {
-  const uid = normalizeRosterUid(uidInput);
+  const uid = normalizeRosterUid(uidInput, game);
   if (!uid) throw new RosterError("invalid-uid");
   const now = options.now ?? Date.now();
   const key = cacheKey(game, uid);
