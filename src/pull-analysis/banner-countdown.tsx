@@ -13,6 +13,11 @@ import {
   formatBannerDuration,
   type BannerScheduleEntry,
 } from "./banner-schedule";
+import {
+  currentBannerSchedule,
+  loadBannerSchedule,
+  subscribeBannerSchedule,
+} from "./banner-schedule-refresh";
 import type { PullGame } from "./games";
 
 function BannerCard(props: {
@@ -111,13 +116,37 @@ export function BannerCountdown(props: {
   opened: boolean;
 }) {
   const [now, setNow] = createSignal(Date.now());
+  const [schedule, setSchedule] = createSignal<readonly BannerScheduleEntry[]>(
+    currentBannerSchedule()
+  );
+  createEffect(() => {
+    if (!props.opened) return;
+    const unsubscribe = subscribeBannerSchedule(entries =>
+      setSchedule(entries)
+    );
+    onCleanup(unsubscribe);
+    void loadBannerSchedule().then(entries => setSchedule(entries));
+  });
   createEffect(() => {
     if (!props.opened) return;
     setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 30000);
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      const active = activeBanners(
+        props.game,
+        current,
+        currentBannerSchedule()
+      );
+      void loadBannerSchedule({ force: active.length === 0 }).then(entries =>
+        setSchedule(entries)
+      );
+    }, 30000);
     onCleanup(() => clearInterval(timer));
   });
-  const banners = createMemo(() => activeBanners(props.game, now()));
+  const banners = createMemo(() =>
+    activeBanners(props.game, now(), schedule())
+  );
 
   return (
     <Show when={banners().length > 0}>
