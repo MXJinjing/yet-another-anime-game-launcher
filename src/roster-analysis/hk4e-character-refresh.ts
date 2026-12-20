@@ -284,13 +284,13 @@ function evaluateTokens(
   const readTerm = (): number | undefined => {
     let value = readFactor();
     if (value === undefined) return undefined;
-    while (true) {
-      const token = tokens[position];
-      if (!token || token.kind !== "op" || token.value !== "*") break;
+    let token = tokens[position];
+    while (token && token.kind === "op" && token.value === "*") {
       position++;
       const next = readFactor();
       if (next === undefined) return undefined;
       value *= next;
+      token = tokens[position];
     }
     return value;
   };
@@ -298,13 +298,13 @@ function evaluateTokens(
   const readSum = (): number | undefined => {
     let value = readTerm();
     if (value === undefined) return undefined;
-    while (true) {
-      const token = tokens[position];
-      if (!token || token.kind !== "op" || token.value !== "+") break;
+    let token = tokens[position];
+    while (token && token.kind === "op" && token.value === "+") {
       position++;
       const next = readTerm();
       if (next === undefined) return undefined;
       value += next;
+      token = tokens[position];
     }
     return value;
   };
