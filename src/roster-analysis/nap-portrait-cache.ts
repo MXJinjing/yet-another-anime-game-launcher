@@ -44,6 +44,15 @@ async function fetchPortrait(url: string) {
   }
 }
 
+async function cacheImage(path: string, pending: string, data: ArrayBuffer) {
+  try {
+    await writeBinary(pending, data);
+    await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
+  } catch {
+    // A valid image still renders from memory when local caching is unavailable.
+  }
+}
+
 async function downloadPortrait(agentId: string) {
   const files = napAgentIcons[agentId];
   if (!files) return;
@@ -65,8 +74,7 @@ async function downloadPortrait(agentId: string) {
         }
       }
       if (!data) continue;
-      await writeBinary(pending, data);
-      await Neutralino.filesystem.moveFile(resolve(pending), resolve(path));
+      await cacheImage(path, pending, data);
       return data;
     }
   } finally {
@@ -109,10 +117,8 @@ export function readCachedNapPortrait(agentId?: string) {
     await ensureVersionedCacheDir(cacheDir);
     const path = `${cacheDir}/${agentId}.img`;
     const cached = await readBinary(path).catch(() => undefined);
-    if (cached) {
-      if (detectImageMime(cached)) return iconObjectUrl(cached);
-      await removeFileIfExists(path).catch(() => undefined);
-    }
+    if (cached && detectImageMime(cached)) return iconObjectUrl(cached);
+    if (cached) await removeFileIfExists(path).catch(() => undefined);
     const data = await queueDownload(agentId);
     return data ? iconObjectUrl(data) : undefined;
   })().catch(() => undefined);

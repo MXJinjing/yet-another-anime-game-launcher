@@ -113,12 +113,14 @@ export function RosterDialog(props: {
       ? t("遗器", "Relics")
       : t("驱动盘", "Drive discs");
 
+  const uidDigits = () => (props.game === "nap" ? "8-10" : "9-10");
+
   const errorText = (code: RosterErrorCode) => {
     switch (code) {
       case "invalid-uid":
         return t(
-          "UID 格式不正确，请输入 9-10 位数字 UID。",
-          "Invalid UID. Enter a 9-10 digit UID."
+          `UID 格式不正确，请输入 ${uidDigits()} 位数字 UID。`,
+          `Invalid UID. Enter a ${uidDigits()}-digit UID.`
         );
       case "not-found":
         return t(
@@ -153,7 +155,7 @@ export function RosterDialog(props: {
   };
 
   async function load(uid: string, force = false) {
-    const normalized = normalizeRosterUid(uid);
+    const normalized = normalizeRosterUid(uid, props.game);
     if (!normalized) {
       setError("invalid-uid");
       setResult(undefined);
@@ -191,7 +193,7 @@ export function RosterDialog(props: {
   }
 
   function queryUid(uid = uidInput(), force = false) {
-    const normalized = normalizeRosterUid(uid);
+    const normalized = normalizeRosterUid(uid, props.game);
     if (!normalized) {
       setSelectedUid("");
       setSelectedCharacterId(undefined);
@@ -240,7 +242,7 @@ export function RosterDialog(props: {
     setConsent(true);
     setPrivacyOpen(false);
     void writeRosterConsent().catch(() => undefined);
-    const normalized = normalizeRosterUid(uidInput());
+    const normalized = normalizeRosterUid(uidInput(), props.game);
     if (normalized) {
       setCustomUid(!accounts().includes(normalized));
       setUidInput(normalized);
@@ -320,7 +322,10 @@ export function RosterDialog(props: {
     characters().find(character => character.id === selectedCharacterId())
   );
   const headerUid = () =>
-    profile()?.uid || selectedUid() || normalizeRosterUid(uidInput()) || "-";
+    profile()?.uid ||
+    selectedUid() ||
+    normalizeRosterUid(uidInput(), props.game) ||
+    "-";
   const diffForCharacter = (id: string) =>
     snapshotDiff()?.characters.find(character => character.id === id);
 
@@ -388,7 +393,10 @@ export function RosterDialog(props: {
                   spellcheck={false}
                   maxLength={12}
                   aria-label={t("UID", "UID")}
-                  placeholder={t("输入 9-10 位 UID", "9-10 digit UID")}
+                  placeholder={t(
+                    `输入 ${uidDigits()} 位 UID`,
+                    `${uidDigits()} digit UID`
+                  )}
                   value={uidInput()}
                   onInput={event => updateUid(event.currentTarget.value)}
                   onKeyDown={event => {
@@ -485,7 +493,7 @@ export function RosterDialog(props: {
                 }
               >
                 <AppModalButton variant="primary" onClick={acceptPrivacy}>
-                  {normalizeRosterUid(uidInput())
+                  {normalizeRosterUid(uidInput(), props.game)
                     ? t("同意并查询", "Agree and check")
                     : t("同意", "Agree")}
                 </AppModalButton>
@@ -519,12 +527,12 @@ export function RosterDialog(props: {
               <p class="roster-empty-detail">
                 {accounts().length
                   ? t(
-                      "在上方输入 9-10 位 UID 后点击查询。",
-                      "Enter a 9-10 digit UID above and press Check."
+                      `在上方输入 ${uidDigits()} 位 UID 后点击查询。`,
+                      `Enter a ${uidDigits()}-digit UID above and press Check.`
                     )
                   : t(
-                      "抽卡记录中没有 UID。请在上方手动输入 9-10 位 UID，或先在抽卡分析中读取记录。",
-                      "No UID in pull history. Enter a 9-10 digit UID above, or read pull history first."
+                      `抽卡记录中没有 UID。请在上方手动输入 ${uidDigits()} 位 UID，或先在抽卡分析中读取记录。`,
+                      `No UID in pull history. Enter a ${uidDigits()}-digit UID above, or read pull history first.`
                     )}
               </p>
               <Show when={accounts().length === 0}>
