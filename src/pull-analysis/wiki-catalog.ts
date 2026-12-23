@@ -424,6 +424,23 @@ async function saveLookup(
   await next;
 }
 
+export async function resolveWikiIconByName(request: {
+  game: WikiGame;
+  kind: WikiIconKind;
+  name: string;
+  lang?: string;
+}) {
+  const name = request.name.trim();
+  if (!name) return;
+  for (const lang of languageCandidates(request.lang)) {
+    const entries = await catalogFor(request.game, request.kind, lang);
+    if (!entries) continue;
+    const match = matchWikiEntry(entries, request.game, "", name);
+    if (match && isOfficialIconUrl(match.icon)) return match.icon;
+  }
+  return undefined;
+}
+
 export async function resolveWikiIcon(request: LookupRequest) {
   const { game, kind, itemId } = request;
   const gameConfig = (

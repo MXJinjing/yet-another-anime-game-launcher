@@ -1,0 +1,11 @@
+# Current CN character event banners. Times are server time (UTC+8).
+# Format: game	start	end	banner	character	portrait
+# portrait: hk4e icon file, hkrpg portrait key or https image URL, nap agent ID.
+hk4e	2026-12-16 11:00:00	2027-01-05 17:59:00	极夜初晓时	安娜丝塔夏	UI_AvatarIcon_Anastasya.png
+hk4e	2026-12-16 11:00:00	2027-01-05 17:59:00	奉星执仪	达妮卡	UI_AvatarIcon_Danica.png
+hkrpg	2026-11-11 11:00:00	2026-12-22 15:00:00	4.7 活动跃迁	星神★阿哈	hkrpg-aha
+hkrpg	2026-12-02 12:00:00	2026-12-22 15:00:00	铭心之萃	黄泉	hkrpg-huangquan
+hkrpg	2026-12-02 12:00:00	2026-12-22 15:00:00	铭心之萃	丹恒•饮月	hkrpg-danheng
+hkrpg	2026-12-02 12:00:00	2026-12-22 15:00:00	铭心之萃	景元	hkrpg-jingyuan
+nap	2026-12-02 06:00:00	2027-01-12 14:59:00	燃夜为昼	挽昼	1601
+nap	2026-12-02 06:00:00	2027-01-12 14:59:00	璨光清音	知更鸟	1661
