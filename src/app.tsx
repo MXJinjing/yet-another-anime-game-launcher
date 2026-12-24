@@ -14,6 +14,7 @@ import {
 } from "./launcher";
 import { CURRENT_YAAGL_VERSION } from "@constants";
 import { log } from "./logging/logger";
+import { pruneGameLogHistory } from "./logging/log-retention";
 import { createLocale, type Locale } from "./locale";
 import { D3DMetalLicenseModal } from "./modals/d3dmetal-license-modal";
 import { setD3DMetalLicensePrompt } from "./wine/d3dmetal";
@@ -98,6 +99,7 @@ type HostsHelperReregisterMarker = {
  */
 export async function createApp(bootPerformance?: BootPerformance) {
   installLogWindowLifecycle(getThemeColorHex);
+  void pruneGameLogHistory().catch(() => undefined);
   function measure<T>(name: string, operation: () => Promise<T>) {
     return bootPerformance
       ? bootPerformance.measure(name, operation)

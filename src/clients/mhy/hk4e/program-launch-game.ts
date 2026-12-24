@@ -3,6 +3,7 @@ import { join } from "path-browserify";
 import type { TaskProgram } from "@tasks/task-program";
 import { Server } from "../../../constants";
 import { log } from "@logging/logger";
+import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
 import {
   removeFile,
   resolve,
@@ -201,6 +202,7 @@ cd /d "${wine.toWinePath(gameDir)}"
   }
   await log("启动阶段：准备游戏日志目录");
   await mkdirp(resolve("./logs"));
+  await pruneGameLogHistory(resolve("./logs"), GAME_LOG_KEEP - 1);
   const yaaglDir = resolve("./");
   let startupTimedOut = false;
   try {

@@ -6,6 +6,7 @@ import type { Server } from "@constants";
 import type { Locale } from "@locale";
 import { createLogFileTail } from "@logging/game-log-tail";
 import { log } from "@logging/logger";
+import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
 import {
   readBinary,
   removeFileIfExists,
@@ -162,6 +163,7 @@ export async function* launchHygProgram({
   const runId = `${server.id}-${Date.now()}`;
   const diagnosticsDir = join(wine.prefix, "yaaglm-logs", server.id, runId);
   await mkdirp(logDir);
+  await pruneGameLogHistory(logDir, GAME_LOG_KEEP - 1);
   await mkdirp(diagnosticsDir);
   const unityLog = join(diagnosticsDir, "Player.log");
   const launchScript = join(logDir, `${runId}.bat`);
