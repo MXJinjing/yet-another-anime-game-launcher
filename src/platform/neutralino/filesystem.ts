@@ -44,6 +44,10 @@ export async function removeFile(path: string) {
   return Neutralino.filesystem.removeFile(resolve(path));
 }
 
+export async function moveFile(source: string, destination: string) {
+  return Neutralino.filesystem.moveFile(resolve(source), resolve(destination));
+}
+
 export async function readDirectory(path: string) {
   return Neutralino.filesystem.readDirectory(resolve(path));
 }
