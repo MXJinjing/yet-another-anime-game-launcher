@@ -43,18 +43,17 @@ const JADEITE_X86_64_BUILD: JadeiteBuild = {
   version: CURRENT_JADEITE_VERSION,
   url: `https://codeberg.org/mkrsym1/jadeite/releases/download/v${CURRENT_JADEITE_VERSION}/v${CURRENT_JADEITE_VERSION}.zip`,
 };
-const CURRENT_DXMT_VERSION = "0060b56";
-const DXMT_BUILD = "0060b56d03e841f345dd6c261342b43a8cf8ad4a";
+const CURRENT_DXMT_VERSION = "v0.81";
+const DXMT_ARCHIVE_NAME = `dxmt-${CURRENT_DXMT_VERSION}.tar.gz`;
 const DXMT_CHECKSUM =
-  "sha-256=40eaeb0c2e0f26aadd51cde0724e0bb7b590c05a6835509859464bc79438a5c0";
+  "sha-256=476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3";
 /**
- * The ARM64 pair in this archive is rebuilt from DXMT 0060b56, which contains
- * the #265 fix (initialize ArgumentEncodingContext members in declaration
- * order). The x86_64/i386 pair is kept at 654f547 so only Apple silicon Wine
- * picks up the new runtime. The asset is mirrored on efwfds/yaagl-dxmt until
- * the same tag is published to yaagl/anime-game-wine.
+ * Official DXMT release from 3Shain/dxmt. v0.81 points at ca4f7fb, which sits
+ * directly on top of 0060b56, so both the x86_64 and aarch64 pairs include the
+ * #265 fix (initialize ArgumentEncodingContext members in declaration order)
+ * for the newComputePipelineStateWithDescriptor crash.
  */
-const DXMT_RELEASE_REPOSITORY = "efwfds/yaagl-dxmt";
+const DXMT_RELEASE_URL = `https://github.com/3Shain/dxmt/releases/download/${CURRENT_DXMT_VERSION}/${DXMT_ARCHIVE_NAME}`;
 const CURRENT_RESHADE_VERSION = "5.8.0";
 
 export type DXMTArchitecture = "aarch64" | "x86_64";
@@ -443,9 +442,7 @@ async function* installDXMT(
 ): TaskProgram {
   const staging = resolve("./dxmt-staging");
   const backup = resolve("./dxmt-backup");
-  const archiveName = `dxmt-${DXMT_BUILD}.zip`;
-  const archive = join(staging, archiveName);
-  const tarName = `dxmt-${DXMT_BUILD}.tar.gz`;
+  const archive = join(staging, DXMT_ARCHIVE_NAME);
   const payload = join(staging, "runtime");
 
   // Recover an interrupted directory swap before deciding whether to download.
@@ -462,10 +459,10 @@ async function* installDXMT(
     await mkdirp(payload);
     yield ["setStateText", "DOWNLOADING_ENVIRONMENT"];
     for await (const progress of aria2.doStreamingDownload({
-      uri: `https://github.com/${DXMT_RELEASE_REPOSITORY}/releases/download/dxmt-${CURRENT_DXMT_VERSION}/${archiveName}`,
+      uri: DXMT_RELEASE_URL,
       absDst: archive,
       checksum: DXMT_CHECKSUM,
-      runtimeName: archiveName,
+      runtimeName: DXMT_ARCHIVE_NAME,
       downloadKey,
     })) {
       yield [
@@ -480,14 +477,17 @@ async function* installDXMT(
     if (`sha-256=${stdOut.trim().split(/\s+/)[0]}` !== DXMT_CHECKSUM) {
       throw new Error("DXMT archive checksum mismatch");
     }
-    await exec(["/usr/bin/unzip", "-oq", archive, tarName, "-d", staging]);
-    await exec(["/usr/bin/tar", "-xf", join(staging, tarName), "-C", staging]);
-    // Keep both architecture pairs: choosing a different Wine then only
-    // changes which directory patch.ts reads from.
+    await exec(["/usr/bin/tar", "-xf", archive, "-C", staging]);
+    // Official tarballs unpack into a top-level `v0.81/` directory. Keep both
+    // architecture pairs: choosing a different Wine then only changes which
+    // directory patch.ts reads from.
     for (const architecture of DXMT_ARCHITECTURES) {
       for (const platform of ["windows", "unix"]) {
         const name = `${architecture}-${platform}`;
-        await forceMove(join(staging, DXMT_BUILD, name), join(payload, name));
+        await forceMove(
+          join(staging, CURRENT_DXMT_VERSION, name),
+          join(payload, name)
+        );
       }
     }
     for (const architecture of DXMT_ARCHITECTURES) {
