@@ -5,7 +5,7 @@ import {
 } from "@src/wine/global-props";
 
 describe("global wine props", () => {
-  it("reads all switches from the launcher-wide store", async () => {
+  it("reads only input switches from the launcher-wide store", async () => {
     const seen: string[] = [];
     const props = await readGlobalWineProps(async (key, fallback) => {
       seen.push(`${key}=${fallback}`);
@@ -15,12 +15,10 @@ describe("global wine props", () => {
     expect(props).toEqual({
       leftCmd: true,
       gameControllerFix: true,
-      useCrossarch: true,
     });
     expect(seen).toEqual([
       `${GLOBAL_WINE_PROP_KEYS.leftCmd}=false`,
       `${GLOBAL_WINE_PROP_KEYS.gameControllerFix}=false`,
-      `${GLOBAL_WINE_PROP_KEYS.useCrossarch}=false`,
     ]);
   });
 
@@ -30,7 +28,6 @@ describe("global wine props", () => {
     expect(props).toEqual({
       leftCmd: false,
       gameControllerFix: false,
-      useCrossarch: false,
     });
   });
 
@@ -42,7 +39,6 @@ describe("global wine props", () => {
     expect(props).toEqual({
       leftCmd: false,
       gameControllerFix: false,
-      useCrossarch: false,
     });
   });
 });
