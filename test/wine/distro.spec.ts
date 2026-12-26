@@ -329,6 +329,44 @@ describe("Wine build availability by host", () => {
     );
   });
 
+  it("pins Wine 12.0-rc3 ARM64 to the upstream release asset", () => {
+    const wine12 = YAAGL_BUILTIN_WINE.find(
+      wine => wine.id === "wine-12-0-rc3-arm64-v0-8-0-alpha-1"
+    );
+    expect(wine12).toMatchObject({
+      displayName: "Wine 12.0-rc3 ARM64 (Alpha)",
+      checksum:
+        "sha-256=81a013eb2bac72c5057af0f88727d2680c01c577a91b50a86701875de65b0413",
+      attributes: {
+        architecture: "arm64",
+        minimumMacOSVersion: "26.4.0",
+        renderBackend: "dxmt",
+        supportsCrossarch: true,
+        winePath: "wine",
+      },
+    });
+    expect(wine12?.remoteUrl).toBe(
+      "https://github.com/yaagl/anime-game-wine/releases/download/wine-12-0-rc3-alpha1/wine-12-0-rc3-arm64-v0-8-0-alpha-1.tar.xz"
+    );
+  });
+
+  it("offers Wine 12 ARM64 only on an ARM Mac running macOS 26.4 or later", () => {
+    const id = "wine-12-0-rc3-arm64-v0-8-0-alpha-1";
+    const supported = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, {
+      architecture: "arm64",
+      macOSVersion: "26.4.0",
+    });
+    expect(supported.map(wine => wine.id)).toContain(id);
+
+    for (const host of [
+      { architecture: "arm64" as const, macOSVersion: "26.3.2" },
+      { architecture: "x64" as const, macOSVersion: "26.4.0" },
+    ]) {
+      const visible = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, host);
+      expect(visible.map(wine => wine.id)).not.toContain(id);
+    }
+  });
+
   it("hides D3DMetal runtimes below their macOS minimum", () => {
     const visible = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, {
       architecture: "arm64",
