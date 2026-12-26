@@ -44,10 +44,10 @@ import {
 import { DownloadCancelledError, DownloadFailedError } from "@download/control";
 const download = vi.fn();
 const checksum =
-  "40eaeb0c2e0f26aadd51cde0724e0bb7b590c05a6835509859464bc79438a5c0";
+  "476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3";
 const validFile = { size: 1, isFile: true, isDirectory: false };
-const build = "0060b56d03e841f345dd6c261342b43a8cf8ad4a";
-const archive = `dxmt-${build}.zip`;
+const dxmtTag = "v0.81";
+const archive = `dxmt-${dxmtTag}.tar.gz`;
 const aria2 = { doStreamingDownload: download } as never;
 async function collect(program: AsyncGenerator<unknown>) {
   const commands: unknown[] = [];
@@ -76,7 +76,7 @@ describe("Wine runtime resource installation", () => {
       vi.mocked(getKeyOrDefault).mockResolvedValue(marker);
       await expect(isDXMTInstalled()).resolves.toBe(false);
     }
-    vi.mocked(getKeyOrDefault).mockResolvedValue("0060b56");
+    vi.mocked(getKeyOrDefault).mockResolvedValue("v0.81");
     await expect(isDXMTInstalled()).resolves.toBe(true);
     for (const info of [
       { ...validFile, size: 0 },
@@ -237,39 +237,38 @@ describe("Wine runtime resource installation", () => {
   it("extracts DXMT and passes the per-game download key", async () => {
     await collect(checkAndDownloadDXMT(aria2, "game"));
     expect(download).toHaveBeenCalledWith({
-      uri: `https://github.com/efwfds/yaagl-dxmt/releases/download/dxmt-0060b56/${archive}`,
+      uri: `https://github.com/3Shain/dxmt/releases/download/${dxmtTag}/${archive}`,
       absDst: `dxmt-staging/${archive}`,
       checksum: "sha-256=" + checksum,
       runtimeName: archive,
       downloadKey: "game",
     });
     expect(exec).toHaveBeenCalledWith([
-      "/usr/bin/unzip",
-      "-oq",
+      "/usr/bin/tar",
+      "-xf",
       `dxmt-staging/${archive}`,
-      `dxmt-${build}.tar.gz`,
-      "-d",
+      "-C",
       "./dxmt-staging",
     ]);
-    expect(exec).toHaveBeenCalledWith(
-      expect.arrayContaining(["/usr/bin/tar", "-xf"])
-    );
+    expect(
+      vi.mocked(exec).mock.calls.some(([args]) => args[0] === "/usr/bin/unzip")
+    ).toBe(false);
     for (const architecture of ["x86_64", "aarch64"]) {
       expect(forceMove).toHaveBeenCalledWith(
-        `dxmt-staging/${build}/${architecture}-windows`,
+        `dxmt-staging/${dxmtTag}/${architecture}-windows`,
         `dxmt-staging/runtime/${architecture}-windows`
       );
       expect(forceMove).toHaveBeenCalledWith(
-        `dxmt-staging/${build}/${architecture}-unix`,
+        `dxmt-staging/${dxmtTag}/${architecture}-unix`,
         `dxmt-staging/runtime/${architecture}-unix`
       );
     }
-    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "0060b56");
+    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", dxmtTag);
     expect(rmrf_dangerously).toHaveBeenLastCalledWith("./dxmt-staging");
   });
   it("preserves the old DXMT runtime after extraction keeps failing", async () => {
     vi.mocked(exec).mockImplementation(async command => {
-      if (command[0] === "/usr/bin/unzip") throw new Error("corrupt archive");
+      if (command[0] === "/usr/bin/tar") throw new Error("corrupt archive");
       return { stdOut: checksum } as never;
     });
     await expect(collect(checkAndDownloadDXMT(aria2))).rejects.toBeInstanceOf(
@@ -286,7 +285,7 @@ describe("Wine runtime resource installation", () => {
       .mockResolvedValue({ stdOut: checksum } as never);
     await collect(checkAndDownloadDXMT(aria2));
     expect(download).toHaveBeenCalledTimes(2);
-    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "0060b56");
+    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", dxmtTag);
   });
   it("restores the backup runtime and retries when swapping fails", async () => {
     vi.mocked(fileOrDirExists).mockResolvedValue(true);
@@ -438,7 +437,7 @@ describe("Wine runtime resource installation", () => {
   it.each([
     ["1.10.4-alpha.20230402", checkAndDownloadDXVK],
     ["4.1.0", checkAndDownloadJadeite],
-    ["0060b56", checkAndDownloadDXMT],
+    ["v0.81", checkAndDownloadDXMT],
   ] as const)("skips an up-to-date runtime %s", async (version, install) => {
     vi.mocked(getKeyOrDefault).mockResolvedValue(version);
     await expect(collect(install(aria2))).resolves.toEqual([]);
@@ -491,31 +490,27 @@ describe("ARM64 Wine runtime selection", () => {
     expect(download).toHaveBeenCalledTimes(1);
     for (const architecture of ["x86_64", "aarch64"]) {
       expect(forceMove).toHaveBeenCalledWith(
-        `dxmt-staging/${build}/${architecture}-windows`,
+        `dxmt-staging/${dxmtTag}/${architecture}-windows`,
         `dxmt-staging/runtime/${architecture}-windows`
       );
       expect(forceMove).toHaveBeenCalledWith(
-        `dxmt-staging/${build}/${architecture}-unix`,
+        `dxmt-staging/${dxmtTag}/${architecture}-unix`,
         `dxmt-staging/runtime/${architecture}-unix`
       );
     }
-    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "0060b56");
-    expect(setKey).not.toHaveBeenCalledWith(
-      "installed_dxmt_version",
-      "0060b56-aarch64"
-    );
+    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", dxmtTag);
   });
 
   it("does not download DXMT again after a game switches Wine architecture", async () => {
     await collect(checkAndDownloadDXMT(aria2));
     expect(download).toHaveBeenCalledTimes(1);
-    vi.mocked(getKeyOrDefault).mockResolvedValue("0060b56");
+    vi.mocked(getKeyOrDefault).mockResolvedValue(dxmtTag);
     await expect(collect(checkAndDownloadDXMT(aria2))).resolves.toEqual([]);
     expect(download).toHaveBeenCalledTimes(1);
   });
 
   it("requires both DXMT architecture pairs before reporting the runtime ready", async () => {
-    vi.mocked(getKeyOrDefault).mockResolvedValue("0060b56");
+    vi.mocked(getKeyOrDefault).mockResolvedValue(dxmtTag);
     await expect(isDXMTInstalled()).resolves.toBe(true);
     vi.mocked(stats).mockImplementation(async path => {
       if (path.endsWith("aarch64-unix/winemetal.so"))
