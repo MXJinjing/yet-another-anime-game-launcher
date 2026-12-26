@@ -505,4 +505,9 @@ export const th_TH: typeof zh_CN = {
   GAME_VERSION_INVALID: "เวอร์ชันเกมไม่ถูกต้อง",
   GAME_VERSION_UNREADABLE:
     "ไม่สามารถอ่านเวอร์ชันเกมที่ติดตั้งได้ คุณอาจต้องซ่อมแซมหรืออัปเดตไฟล์เกมของคุณ",
+  SETTING_CROSSARCH: "CrossArch (ทดลอง)",
+  SETTING_CROSSARCH_DESC:
+    "เรียกใช้โปรแกรม x86_64 ผ่าน Apple CrossArchitecture บน Wine ARM64 ที่รองรับ (ต้องใช้ macOS 26.4 ขึ้นไป ปิดไว้เป็นค่าเริ่มต้น) คุณต้องยอมรับสัญญาอนุญาตของ Apple เมื่อเปิดใช้งานครั้งแรก",
+  SETTING_CROSSARCH_WINE_HINT:
+    "Wine ที่เลือกไม่รองรับ CrossArch โปรดสลับไปใช้ Wine 12.0-rc3 ARM64 เพื่อเปิดใช้งาน",
 };

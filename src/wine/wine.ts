@@ -18,6 +18,7 @@ import { getKey, setKey } from "@runtime/storage";
 import { dirname, join } from "path-browserify";
 import { currentWineBinaryRoot } from "./binary-root";
 import { buildWinePropsScript, type WineProps } from "./wine-props";
+import { prepareCrossarchForWine } from "./crossarch";
 import type { WineDistribution, WineDistributionAttributes } from "./distro";
 import { getD3DMetalRuntime, isD3DMetalRuntimePrepared } from "./d3dmetal";
 import { getRegisteredSystemWineRoot, GPTK_WINE_ID } from "./system-wine";
@@ -573,7 +574,17 @@ export async function createWine(options: {
   }
 
   async function setProps(props: WineProps) {
-    const cmd = buildWinePropsScript(props);
+    const crossarch = await prepareCrossarchForWine({
+      wineRoot,
+      prefix: options.prefix,
+      wineAttributes: attributes(),
+      useCrossarch: props.useCrossarch,
+    });
+    const cmd = buildWinePropsScript({
+      ...props,
+      useCrossarch: crossarch.enabled,
+      crossarchManaged: crossarch.managed,
+    });
     await writeFile(resolve("winedrv_config.bat"), cmd);
     await exec(
       "cmd",
