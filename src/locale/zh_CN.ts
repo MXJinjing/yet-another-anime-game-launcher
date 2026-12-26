@@ -495,4 +495,9 @@ export const zh_CN = {
   GAME_VERSION_INVALID: "游戏版本无效",
   GAME_VERSION_UNREADABLE:
     "无法读取已安装的游戏版本。您可能需要修复或更新游戏文件。",
+  SETTING_CROSSARCH: "CrossArch 跨架构模拟（实验性）",
+  SETTING_CROSSARCH_DESC:
+    "在支持的 ARM64 Wine 中通过 Apple CrossArchitecture 运行 x86_64 程序（需 macOS 26.4 及以上，默认关闭）。首次开启需同意 Apple 许可。",
+  SETTING_CROSSARCH_WINE_HINT:
+    "当前所选 Wine 不支持 CrossArch，请改用 Wine 12.0-rc3 ARM64 后再开启。",
 };

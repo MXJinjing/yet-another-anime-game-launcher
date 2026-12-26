@@ -41,6 +41,7 @@ export type BaseLoadedSettings = {
 export type GlobalLoadedSettings = BaseLoadedSettings & {
   leftCmd: SettingsComponent;
   gameControllerFix: SettingsComponent;
+  crossarch: SettingsComponent;
   autoUpdate: SettingsComponent;
   locale: SettingsComponent;
   downloadServer: SettingsComponent;

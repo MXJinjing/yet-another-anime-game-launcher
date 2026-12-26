@@ -102,6 +102,7 @@ export class GlobalSettings extends SettingsController<GlobalLoadedSettings> {
           winePrefix={this.options.wine.prefix}
           GlobalWineDistroConfig={settings.globalWineDistro ?? (() => null)}
           WineDistroConfig={settings.wineDistro ?? (() => null)}
+          CrossarchConfig={settings.crossarch}
           onResetWineEnv={this.options.onResetWineEnv}
           wineActionDisabled={this.options.actionDisabled}
         />

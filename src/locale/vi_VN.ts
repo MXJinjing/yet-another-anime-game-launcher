@@ -513,4 +513,9 @@ export const vi_VN: typeof zh_CN = {
   GAME_VERSION_INVALID: "Phiên bản trò chơi không hợp lệ",
   GAME_VERSION_UNREADABLE:
     "Không thể đọc phiên bản trò chơi đã cài đặt. Bạn có thể cần sửa chữa hoặc cập nhật tệp trò chơi của mình.",
+  SETTING_CROSSARCH: "CrossArch (thử nghiệm)",
+  SETTING_CROSSARCH_DESC:
+    "Chạy chương trình x86_64 qua CrossArchitecture của Apple trên các bản Wine ARM64 được hỗ trợ (yêu cầu macOS 26.4 trở lên, mặc định tắt). Bạn phải chấp nhận giấy phép của Apple khi bật lần đầu.",
+  SETTING_CROSSARCH_WINE_HINT:
+    "Bản Wine đã chọn không hỗ trợ CrossArch; hãy chuyển sang Wine 12.0-rc3 ARM64 để bật.",
 };

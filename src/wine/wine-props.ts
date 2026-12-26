@@ -2,6 +2,10 @@ export type WineProps = {
   retina: boolean;
   leftCmd: boolean;
   gameControllerFix?: boolean;
+  /** Effective, host-gated CrossArchitecture state for this launch. */
+  useCrossarch?: boolean;
+  /** Whether this Wine handles the Wow64 amd64 emulator registry key. */
+  crossarchManaged?: boolean;
 };
 
 /**
@@ -22,6 +26,13 @@ export function buildWinePropsScript(props: WineProps): string {
 `
     : "";
 
+  const crossarchReg = props.crossarchManaged
+    ? `reg add "HKLM\\Software\\Microsoft\\Wow64\\amd64" /ve /t REG_SZ /d ${
+        props.useCrossarch ? "libcrossarchitecture.dll" : "xtajit64.dll"
+      } /f
+`
+    : "";
+
   return `@echo off
 cd "%~dp0"
 reg add "HKEY_CURRENT_USER\\Software\\Wine\\Mac Driver" /v RetinaMode /t REG_SZ /d ${
@@ -33,6 +44,6 @@ reg add "HKEY_CURRENT_USER\\Software\\Wine\\Mac Driver" /v LeftCommandIsCtrl /t 
 reg add "HKLM\\System\\CurrentControlSet\\Services\\winebus" /v DisableHidraw /t REG_DWORD /d ${
     props.gameControllerFix ? 1 : 0
   } /f
-${controllerFix}exit /b 0
+${controllerFix}${crossarchReg}exit /b 0
 `;
 }

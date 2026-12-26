@@ -55,4 +55,39 @@ describe("wine props registry script", () => {
       expect(script.trimEnd().endsWith("exit /b 0")).toBe(true);
     }
   });
+
+  it("selects the CrossArchitecture emulator when enabled and managed", () => {
+    const script = buildWinePropsScript({
+      retina: false,
+      leftCmd: false,
+      useCrossarch: true,
+      crossarchManaged: true,
+    });
+    expect(script).toContain(
+      'reg add "HKLM\\Software\\Microsoft\\Wow64\\amd64" /ve /t REG_SZ /d libcrossarchitecture.dll /f'
+    );
+    expect(script.trimEnd().endsWith("exit /b 0")).toBe(true);
+  });
+
+  it("restores xtajit64.dll when CrossArch is off on a managed Wine", () => {
+    const script = buildWinePropsScript({
+      retina: false,
+      leftCmd: false,
+      useCrossarch: false,
+      crossarchManaged: true,
+    });
+    expect(script).toContain(
+      'reg add "HKLM\\Software\\Microsoft\\Wow64\\amd64" /ve /t REG_SZ /d xtajit64.dll /f'
+    );
+  });
+
+  it("omits the emulator key when the Wine does not manage it", () => {
+    const script = buildWinePropsScript({
+      retina: false,
+      leftCmd: false,
+      useCrossarch: true,
+      crossarchManaged: false,
+    });
+    expect(script).not.toContain("Wow64\\amd64");
+  });
 });

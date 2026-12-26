@@ -14,6 +14,7 @@ import createMetalFxUpscale from "./controls/video/metal-fx-upscale";
 import createReShade from "./controls/video/reshade";
 import { createLeftCmdConfig } from "./controls/general/left-cmd";
 import { createGameControllerFixConfig } from "./controls/general/game-controller-fix";
+import { createCrossarchConfig } from "./controls/wine/crossarch";
 import { createAutoUpdateConfig } from "./controls/general/auto-update";
 import createLocaleConfig from "./controls/general/ui-locale";
 import createThemeColorConfig from "./controls/general/theme-color";
@@ -153,6 +154,12 @@ async function loadGlobalSettings(
     config,
     store: configStore,
   });
+  const [crossarch] = await createCrossarchConfig({
+    locale: options.locale,
+    config,
+    store: configStore,
+    wine: options.wine,
+  });
   const [autoUpdate] = await createAutoUpdateConfig({
     locale: options.locale,
     config,
@@ -193,6 +200,7 @@ async function loadGlobalSettings(
     wineDistroController,
     leftCmd,
     gameControllerFix,
+    crossarch,
     autoUpdate,
     locale,
     downloadServer,

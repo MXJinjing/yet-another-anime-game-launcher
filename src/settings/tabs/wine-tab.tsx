@@ -14,6 +14,7 @@ export function WineTab(props: {
   winePrefix: string;
   GlobalWineDistroConfig: () => JSXElement;
   WineDistroConfig: () => JSXElement;
+  CrossarchConfig: () => JSXElement;
   onResetWineEnv: () => Promise<void>;
   wineActionDisabled: () => boolean;
 }) {
@@ -27,6 +28,7 @@ export function WineTab(props: {
           wineInstalled={props.wineInstalled}
         />
         <props.WineDistroConfig />
+        <props.CrossarchConfig />
         <WineEnvironmentActions
           locale={props.locale}
           wine={props.wine}
