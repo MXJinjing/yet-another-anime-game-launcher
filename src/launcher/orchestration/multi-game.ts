@@ -334,6 +334,9 @@ export async function createMultiGameLauncher({
         metalFxRenderBackend: () =>
           (wineTag() === SHARED_WINE_TAG ? baseWine : wineRef.current)
             .attributes.renderBackend,
+        crossarchWineSupported: () =>
+          (wineTag() === SHARED_WINE_TAG ? baseWine : wineRef.current)
+            .attributes.supportsCrossarch === true,
         onWineEnabledChange: (enabled, options) => {
           enqueueWineTask(async function* () {
             if (enabled) {

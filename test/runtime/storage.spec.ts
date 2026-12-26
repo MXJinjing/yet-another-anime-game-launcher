@@ -180,4 +180,24 @@ describe("instance storage", () => {
       "false"
     );
   });
+
+  it("namespaces CrossArch per game while keeping legacy global keys unscoped", async () => {
+    const gi = createStorage("hk4ecn");
+    const hsr = createStorage("hkrpgcn");
+
+    await gi.setKey("config_use_crossarch", "true");
+    await hsr.setKey("config_use_crossarch", "false");
+    await globalStorage.setKey("config_use_crossarch", "true");
+
+    const writtenPaths = vi
+      .mocked(writeFile)
+      .mock.calls.map(call => (call as unknown[])[0]);
+    expect(writtenPaths).toContain(
+      ".storage/hk4ecn_config_use_crossarch.neustorage"
+    );
+    expect(writtenPaths).toContain(
+      ".storage/hkrpgcn_config_use_crossarch.neustorage"
+    );
+    expect(writtenPaths).toContain(".storage/config_use_crossarch.neustorage");
+  });
 });

@@ -77,7 +77,7 @@ export const configEntries = {
     booleanCodec
   ),
   // Experimental CrossArchitecture x64 emulator for Wine 12 ARM64. Stored
-  // launcher-wide and read on every launch; defaults to off.
+  // per game and read on each game's launch; defaults to off.
   useCrossarch: withDefault("config_use_crossarch", false, booleanCodec),
   uiLocale: {
     key: "config_uiLocale",
