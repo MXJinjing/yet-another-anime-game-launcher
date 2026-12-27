@@ -243,6 +243,31 @@ describe("pull report", () => {
     expect(pool.nextGuaranteed).toBe(false);
   });
 
+  it("passes account timezone when classifying hkrpg expanded off-banner characters", () => {
+    const record = {
+      ...account([
+        pull("1", "5", {
+          item_id: "1006",
+          name: "银狼",
+          gacha_type: "11",
+          uigf_gacha_type: "11",
+          time: "2026-04-21 16:59:59",
+        }),
+        pull("2", "5", {
+          item_id: "1006",
+          name: "银狼",
+          gacha_type: "11",
+          uigf_gacha_type: "11",
+          time: "2026-04-21 17:00:00",
+        }),
+      ]),
+      timezone: -5,
+    };
+    const [pool] = createPullReport(record, "hkrpg").pools;
+    expect(pool.rows.map(row => row.featured)).toEqual([true, false]);
+    expect(pool.nextGuaranteed).toBe(true);
+  });
+
   it.each([
     ["10000069", "2022-09-05", "2022-09-16", "2022-09-29"],
     ["10000079", "2023-03-02", "2023-03-23", "2023-04-13"],
