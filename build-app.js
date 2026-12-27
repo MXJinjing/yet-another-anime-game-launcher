@@ -406,6 +406,8 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
         <string>Copyright © 2023 3Shain.</string>
         <key>LSMinimumSystemVersion</key>
         <string>${includeSophon ? "13.0.0" : "10.15.0"}</string>
+        <key>NSMicrophoneUsageDescription</key>
+        <string>Microphone access is required for in-game voice chat.</string>
         <key>NSAppTransportSecurity</key>
         <dict>
             <key>NSAllowsArbitraryLoads</key>
