@@ -144,6 +144,7 @@ export class GameSettings extends SettingsController<GameLoadedSettings> {
           onOpenGlobalSettings={props.onOpenGlobalSettings}
           DebugModeConfig={settings.debugMode}
           CustomEnvironmentVariablesConfig={settings.customEnvironmentVariables}
+          CrossarchConfig={settings.crossarch}
         />
         <Show when={this.showGameWineTab(props)}>
           <GameWineTab

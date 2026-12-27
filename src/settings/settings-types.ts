@@ -41,7 +41,6 @@ export type BaseLoadedSettings = {
 export type GlobalLoadedSettings = BaseLoadedSettings & {
   leftCmd: SettingsComponent;
   gameControllerFix: SettingsComponent;
-  crossarch: SettingsComponent;
   autoUpdate: SettingsComponent;
   locale: SettingsComponent;
   downloadServer: SettingsComponent;
@@ -63,6 +62,7 @@ export type GameLoadedSettings = BaseLoadedSettings & {
     props: Pick<SettingsUIProps, "onGameInstallDirChange">
   ) => JSXElement;
   retina: SettingsComponent;
+  crossarch: SettingsComponent;
   vsync: SettingsComponent;
   dxmtRefreshRate: SettingsComponent;
   metalFxUpscale: AdvancedSettingsComponent;

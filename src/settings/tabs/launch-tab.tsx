@@ -17,6 +17,7 @@ export function LaunchTab(
     }) => JSXElement;
     DebugModeConfig: () => JSXElement;
     CustomEnvironmentVariablesConfig: () => JSXElement;
+    CrossarchConfig: () => JSXElement;
   }
 ) {
   return (
@@ -39,6 +40,8 @@ export function LaunchTab(
         <props.ChannelClientConfig
           onOpenGlobalSettings={props.onOpenGlobalSettings}
         />
+        <Divider />
+        <props.CrossarchConfig />
         <Divider />
         <props.CustomEnvironmentVariablesConfig />
       </>

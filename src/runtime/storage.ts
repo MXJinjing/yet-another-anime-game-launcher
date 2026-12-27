@@ -27,6 +27,7 @@ function shouldNamespaceStorageKey(key: string) {
     key.startsWith("predownloaded_") ||
     key == "left_cmd" ||
     key == "config_retina" ||
+    key == "config_use_crossarch" ||
     key == "config_block_net" ||
     key == "config_block_net_duration" ||
     key == "config_block_net_hosts" ||

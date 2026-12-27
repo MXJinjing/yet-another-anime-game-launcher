@@ -60,9 +60,8 @@ export function createGameLaunchProgram({
   skipRuntimeReplacements?: boolean;
 }): TaskProgram {
   return (async function* () {
-    // Input preferences are launcher-wide, not per game: read them here so a
-    // launch always carries the current value even though `game.config` is
-    // built from the game-scoped store.
+    // Only input preferences (leftCmd, gameControllerFix) are launcher-wide;
+    // per-game options such as CrossArch come from `game.config`.
     const globalWineProps = await readGlobalWineProps();
     const gameConfig = { ...game.config, ...globalWineProps };
     const baseConfig = gameConfig.advancedEnable

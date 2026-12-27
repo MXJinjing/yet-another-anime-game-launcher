@@ -95,6 +95,8 @@ export type GameSettingsOptions = {
   metalFxDxmtOnly?: boolean;
   /** Render backend of the Wine selected for this client. */
   metalFxRenderBackend?: () => string | undefined;
+  /** Whether the effective Wine for this game supports CrossArch. */
+  crossarchWineSupported?: () => boolean;
   onWineEnabledChange?: (
     enabled: boolean,
     options: { migrate: boolean; overwrite?: boolean }
@@ -154,12 +156,6 @@ async function loadGlobalSettings(
     config,
     store: configStore,
   });
-  const [crossarch] = await createCrossarchConfig({
-    locale: options.locale,
-    config,
-    store: configStore,
-    wine: options.wine,
-  });
   const [autoUpdate] = await createAutoUpdateConfig({
     locale: options.locale,
     config,
@@ -200,7 +196,6 @@ async function loadGlobalSettings(
     wineDistroController,
     leftCmd,
     gameControllerFix,
-    crossarch,
     autoUpdate,
     locale,
     downloadServer,
@@ -239,6 +234,12 @@ async function loadGameSettings(
     locale,
     config,
     store: configStore,
+  });
+  const [crossarch] = await createCrossarchConfig({
+    locale,
+    config,
+    store: configStore,
+    isWineSupported: () => options.crossarchWineSupported?.() ?? false,
   });
 
   config.advancedEnable =
@@ -292,6 +293,7 @@ async function loadGameSettings(
     exitOnWindowClose,
     gameInstallDir: gameInstallDirConfig,
     retina,
+    crossarch,
     vsync,
     dxmtRefreshRate,
     metalFxUpscale,

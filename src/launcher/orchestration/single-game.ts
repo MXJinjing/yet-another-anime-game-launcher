@@ -78,6 +78,8 @@ export async function createLauncher({
         // ZZZ hides this control and has its own switch.
         metalFxDxmtOnly: true,
         metalFxRenderBackend: () => wine.attributes.renderBackend,
+        crossarchWineSupported: () =>
+          wine.attributes.supportsCrossarch === true,
         configForChannelClient: (locale, config) =>
           bootPerformance?.measure("single-game-channel-config", () =>
             channelClient.createConfig(locale, config)
@@ -95,6 +97,7 @@ export async function createLauncher({
       onGameInstallDirChange: channelClient.changeInstallDir,
       metalFxDxmtOnly: true,
       metalFxRenderBackend: () => wine.attributes.renderBackend,
+      crossarchWineSupported: () => wine.attributes.supportsCrossarch === true,
       configForChannelClient: (locale, config) =>
         channelClient.createConfig(locale, config),
     }));

@@ -4,7 +4,6 @@ import { assertValueDefined } from "../../../runtime/assertions";
 import { configEntries, type ConfigStore } from "@config";
 import { SettingSwitch } from "../../../components/setting-switch";
 import { Config, NOOP } from "../../../config/config-def";
-import type { Wine } from "../../../wine";
 import {
   detectCrossarchHost,
   isCrossarchHostSupported,
@@ -21,12 +20,12 @@ export async function createCrossarchConfig({
   locale,
   config,
   store,
-  wine,
+  isWineSupported,
 }: {
   config: Partial<Config>;
   locale: Locale;
   store: ConfigStore;
-  wine: Pick<Wine, "attributes">;
+  isWineSupported: () => boolean;
 }) {
   try {
     config.useCrossarch =
@@ -66,7 +65,7 @@ export async function createCrossarchConfig({
           .catch(() => setHostSupported(false));
       });
 
-      const wineSupported = () => wine.attributes.supportsCrossarch === true;
+      const wineSupported = () => isWineSupported();
 
       async function onChange(next: boolean) {
         if (!next) {
