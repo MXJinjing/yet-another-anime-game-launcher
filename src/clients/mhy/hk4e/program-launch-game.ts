@@ -230,6 +230,7 @@ cd /d "${wine.toWinePath(gameDir)}"
           WINE_ENABLE_TIMEOUT_FIX: config.timeoutFix ? "1" : "0",
           ...(wine.attributes.renderBackend == "dxmt"
             ? {
+                WINEMSYNC: "1",
                 WINEESYNC: "1",
                 DXMT_LOG_PATH: yaaglDir,
                 DXMT_CONFIG: `${dxmtFrameRateOverride(config.dxmtRefreshRate)}${
