@@ -10,6 +10,7 @@ import {
 } from "../../modals/sophon-install-modal";
 import type { SophonInstallSelection } from "../../integrations/sophon-install-options";
 import { resolvePredownloadVisibility } from "../model/predownload-visibility";
+import { screenshotDirectoryPath } from "../model/screenshot-directory";
 import {
   createGlobalSettings,
   GAME_SETTINGS_WINE_TAB,
@@ -2805,6 +2806,64 @@ export async function createHypLauncher({
                           >
                             {locale.get("SETTING_OPEN_GAME_INSTALL_DIR")}
                           </button>
+                          <Show
+                            when={
+                              screenshotDirectoryPath(
+                                selectedGame().clientId,
+                                selectedGame().client.installDir()
+                              ) !== undefined
+                            }
+                          >
+                            <button
+                              class="hyp-menu-item"
+                              onClick={() => {
+                                const path = screenshotDirectoryPath(
+                                  selectedGame().clientId,
+                                  selectedGame().client.installDir()
+                                );
+                                onClose();
+                                if (!path) return;
+                                void (async () => {
+                                  try {
+                                    if (!(await fileOrDirExists(path))) {
+                                      notificationService.show({
+                                        status: "info",
+                                        title:
+                                          locale.currentLanguage.startsWith(
+                                            "zh"
+                                          )
+                                            ? "截图文件夹"
+                                            : "Screenshots",
+                                        description:
+                                          locale.currentLanguage.startsWith(
+                                            "zh"
+                                          )
+                                            ? "还没有截图文件夹，在游戏内使用拍照功能后会自动生成。"
+                                            : "The screenshot folder doesn't exist yet. It appears after you take a photo in the game.",
+                                      });
+                                      return;
+                                    }
+                                    await exec2(
+                                      ["open", path],
+                                      {},
+                                      false,
+                                      "/dev/null"
+                                    );
+                                  } catch (error) {
+                                    void log(
+                                      `Open screenshot folder failed: ${String(
+                                        error
+                                      )}`
+                                    );
+                                  }
+                                })();
+                              }}
+                            >
+                              {locale.currentLanguage.startsWith("zh")
+                                ? "打开截图文件夹"
+                                : "Open Screenshots"}
+                            </button>
+                          </Show>
                           <button
                             class="hyp-menu-item"
                             disabled={
