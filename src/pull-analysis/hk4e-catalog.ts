@@ -1,4 +1,5 @@
 import { hk4eWikiPortraitBases } from "@src/constants/yaaglm-config.secret.json";
+import { hk4eElementLabel } from "../roster-analysis/hk4e-elements";
 import bundledCatalog from "./hk4e-catalog.tsv?raw";
 import wikiPortraits from "./hk4e-wiki-portraits.tsv?raw";
 
@@ -7,6 +8,7 @@ export type CatalogItem = {
   name: string;
   rank: string;
   icon?: string;
+  element?: string;
 };
 
 const iconPattern = /^UI_[A-Za-z0-9_]+\.png$/;
@@ -43,7 +45,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 function parseItem(value: unknown): CatalogItem {
-  const { id, name, rank, icon } = object(value);
+  const { id, name, rank, icon, element } = object(value);
   if (
     typeof id !== "string" ||
     !/^[1-9]\d{0,9}$/.test(id) ||
@@ -54,11 +56,13 @@ function parseItem(value: unknown): CatalogItem {
     !/^[1-5]$/.test(rank)
   )
     throw new Error("Invalid item");
+  const elementLabel = hk4eElementLabel(element);
   return {
     id,
     name,
     rank,
     ...(typeof icon === "string" && iconPattern.test(icon) ? { icon } : {}),
+    ...(elementLabel ? { element: elementLabel } : {}),
   };
 }
 

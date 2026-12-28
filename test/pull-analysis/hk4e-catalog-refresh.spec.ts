@@ -171,3 +171,136 @@ it("uses the cached catalog when the remote list is unavailable", async () => {
   expect(hk4eCatalogItemById("10000149")).toEqual(anastasya);
   expect(hk4eCatalogItemById("10000148")?.name).toBe("阿罗夏");
 });
+
+it("normalizes remote element labels and keeps previous element on partial updates", async () => {
+  const { hk4eElementLabel } = await import(
+    "../../src/roster-analysis/hk4e-elements"
+  );
+  expect(hk4eElementLabel("Ice")).toBe("冰");
+  expect(hk4eElementLabel("Electric")).toBe("雷");
+  expect(hk4eElementLabel("Elec")).toBe("雷");
+  expect(hk4eElementLabel("fire")).toBe("火");
+  expect(hk4eElementLabel("Water")).toBe("水");
+  expect(hk4eElementLabel("Wind")).toBe("风");
+  expect(hk4eElementLabel("Rock")).toBe("岩");
+  expect(hk4eElementLabel("Grass")).toBe("草");
+  expect(hk4eElementLabel(" 草 ")).toBe("草");
+  expect(hk4eElementLabel("Unknown")).toBeUndefined();
+  expect(hk4eElementLabel("")).toBeUndefined();
+  expect(hk4eElementLabel("   ")).toBeUndefined();
+  expect(hk4eElementLabel(null)).toBeUndefined();
+  expect(hk4eElementLabel(1)).toBeUndefined();
+
+  const items = parseRemoteHk4eCatalog({
+    data: {
+      items: {
+        a: {
+          id: 10000149,
+          name: "安娜丝塔夏",
+          rank: 5,
+          icon: "UI_AvatarIcon_Anastasya",
+          element: "Ice",
+        },
+        b: {
+          id: 10000199,
+          name: "新角色",
+          rank: 5,
+          icon: "UI_AvatarIcon_New",
+          element: null,
+        },
+      },
+    },
+  });
+  expect(items).toEqual([
+    { ...anastasya, element: "冰" },
+    {
+      id: "10000199",
+      name: "新角色",
+      rank: "5",
+      icon: "UI_AvatarIcon_New.png",
+    },
+  ]);
+
+  const merged = mergeHk4eCatalog(
+    [{ ...anastasya, element: "冰" }],
+    [{ id: "10000149", name: anastasya.name, rank: "5", icon: anastasya.icon }]
+  );
+  expect(merged[0]).toEqual({ ...anastasya, element: "冰" });
+});
+
+it("populates showcase element and element bonus from refreshed catalog and cache", async () => {
+  const files = setupFiles();
+  const remotePayload = {
+    data: {
+      items: {
+        "10000149": {
+          id: 10000149,
+          name: "安娜丝塔夏",
+          rank: 5,
+          icon: "UI_AvatarIcon_Anastasya",
+          element: "Ice",
+        },
+        "10000199": {
+          id: 10000199,
+          name: "新角色",
+          rank: 5,
+          icon: "UI_AvatarIcon_New",
+          element: "Fire",
+        },
+      },
+    },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () => new Response(JSON.stringify(remotePayload), { status: 200 })
+    )
+  );
+  const { loadHk4eCatalog } = await import(
+    "../../src/pull-analysis/hk4e-catalog-refresh"
+  );
+  await loadHk4eCatalog();
+
+  const { parseHk4eShowcase } = await import("../../src/roster-analysis/parse");
+  const showcase = (avatarId: number) => ({
+    playerInfo: { nickname: "tester" },
+    avatarInfoList: [
+      {
+        avatarId,
+        propMap: { "4001": { val: "90" } },
+        skillLevelMap: { "10001": 10 },
+        equipList: [],
+        fightPropMap: {
+          "2000": 18000,
+          "2001": 2100,
+          "2002": 800,
+          "40": 0.466,
+          "46": 0.466,
+        },
+      },
+    ],
+  });
+
+  const future = parseHk4eShowcase(showcase(10000199), "123456789")
+    .characters[0];
+  expect(future.element).toBe("火");
+  expect(future.panel?.elementDmgBonus).toBeCloseTo(46.6);
+
+  const tsaritsa = parseHk4eShowcase(showcase(10000149), "123456789")
+    .characters[0];
+  expect(tsaritsa.element).toBe("冰");
+  expect(tsaritsa.panel?.elementDmgBonus).toBeCloseTo(46.6);
+
+  // Simulate a fresh app session offline using only the stored catalog cache.
+  expect(files.get(cachePath)).toBeTruthy();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Promise.reject(new Error("offline")))
+  );
+  vi.resetModules();
+  const offlineLoad = await import(
+    "../../src/pull-analysis/hk4e-catalog-refresh"
+  );
+  await offlineLoad.loadHk4eCatalog();
+  expect(offlineLoad.hk4eCatalogItemById("10000199")?.element).toBe("火");
+});

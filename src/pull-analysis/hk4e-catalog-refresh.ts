@@ -4,6 +4,7 @@ import {
   resolve,
   writeFile,
 } from "@platform/neutralino";
+import { hk4eElementLabel } from "../roster-analysis/hk4e-elements";
 import {
   hk4eIconFile,
   initialCatalog,
@@ -71,7 +72,14 @@ export function parseRemoteHk4eCatalog(payload: unknown): CatalogItem[] {
       rawIcon.endsWith(".png") ? rawIcon : `${rawIcon}.png`
     );
     if (!name || name.length > 100 || !/^[45]$/.test(rank) || !icon) continue;
-    items.set(id, { id, name, rank, icon });
+    const element = hk4eElementLabel(raw.element);
+    items.set(id, {
+      id,
+      name,
+      rank,
+      icon,
+      ...(element ? { element } : {}),
+    });
   }
   if (!items.size) throw new Error("Remote catalog is empty");
   return [...items.values()];
@@ -82,7 +90,15 @@ export function mergeHk4eCatalog(
   incoming: readonly CatalogItem[]
 ) {
   const merged = new Map(base.map(item => [item.id, item] as const));
-  for (const item of incoming) merged.set(item.id, item);
+  for (const item of incoming) {
+    const previous = merged.get(item.id);
+    merged.set(
+      item.id,
+      item.element || !previous?.element
+        ? item
+        : { ...item, element: previous.element }
+    );
+  }
   return [...merged.values()].sort((left, right) =>
     left.id.localeCompare(right.id)
   );

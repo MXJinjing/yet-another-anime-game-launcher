@@ -630,3 +630,29 @@ describe("parseNapShowcase", () => {
     expect(() => parseRoster("nap", "1300025292", {})).toThrow(RosterError);
   });
 });
+
+describe("hk4e dynamic element fallback", () => {
+  it("falls back to bundled element map when refreshed catalog has no element", () => {
+    const result = parseHk4eShowcase(
+      {
+        playerInfo: { nickname: "tester" },
+        avatarInfoList: [
+          {
+            avatarId: 10000149,
+            propMap: { "4001": { val: "90" } },
+            skillLevelMap: {},
+            equipList: [],
+          },
+          {
+            avatarId: 10000002,
+            propMap: { "4001": { val: "90" } },
+            skillLevelMap: {},
+            equipList: [],
+          },
+        ],
+      },
+      "123456789"
+    );
+    expect(result.characters.map(c => c.element)).toEqual(["冰", "冰"]);
+  });
+});
