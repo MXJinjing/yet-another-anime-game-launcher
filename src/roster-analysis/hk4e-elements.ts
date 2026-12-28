@@ -123,6 +123,7 @@ export const hk4eElements: Record<string, string> = {
   "10000140": "水",
   "10000143": "风",
   "10000148": "雷",
+  "10000149": "冰",
   "10000901": "火",
   "10000902": "火",
   "10000903": "雷",
@@ -130,3 +131,23 @@ export const hk4eElements: Record<string, string> = {
   "11000046": "冰",
   "10000150": "冰",
 };
+
+const remoteElementLabels: Record<string, string> = {
+  fire: "火",
+  water: "水",
+  ice: "冰",
+  electric: "雷",
+  elec: "雷",
+  wind: "风",
+  rock: "岩",
+  grass: "草",
+};
+
+export function hk4eElementLabel(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const mapped = remoteElementLabels[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  return /^[\u3400-\u9fff]{1,4}$/.test(trimmed) ? trimmed : undefined;
+}

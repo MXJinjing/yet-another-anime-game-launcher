@@ -290,7 +290,7 @@ function parseHk4eCharacter(value: unknown): RosterCharacter | undefined {
   if (avatarId <= 0) return undefined;
   const id = String(avatarId);
   const catalogItem = hk4eCatalogItemById(id);
-  const element = hk4eElements[id];
+  const element = catalogItem?.element ?? hk4eElements[id];
   const propMap = record(avatar.propMap);
   const levelProp = record(propMap?.["4001"]);
   const level = clamp(integer(levelProp?.val ?? levelProp?.ival, 1), 1, 90);
