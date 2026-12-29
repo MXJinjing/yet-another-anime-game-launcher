@@ -27,6 +27,8 @@ import { requireD3DMetalLicense } from "@src/wine/d3dmetal";
 import { configEntries, type Config, type ConfigStore } from "@config";
 import type { Locale } from "@locale";
 import { createCrossarchConfig } from "@src/settings/controls/wine/crossarch";
+import { applyRecommendedCrossarch } from "@src/settings/recommended-settings";
+import type { WineDistribution } from "@src/wine/distro";
 
 function makeStore(initial: boolean) {
   let current = initial;
@@ -122,6 +124,62 @@ describe("per-game CrossArch config control", () => {
         await tick();
         expect(store.write).not.toHaveBeenCalled();
         expect(requireD3DMetalLicense).not.toHaveBeenCalled();
+        dispose();
+        resolve();
+      });
+    });
+  });
+});
+
+describe("CrossArch recommended sync", () => {
+  it("updates an open switch when recommended CrossArch is applied", async () => {
+    const config: Partial<Config> = {};
+    const store = makeStore(false);
+    const [UI] = await createCrossarchConfig({
+      locale,
+      config,
+      store,
+      isWineSupported: () => true,
+    });
+    const wine12 = {
+      id: "wine-12-0-rc3-arm64-v0-8-0-alpha-1",
+      attributes: { supportsCrossarch: true },
+    } as unknown as WineDistribution;
+
+    await new Promise<void>(resolve => {
+      createRoot(async dispose => {
+        await tick();
+        UI();
+        await tick();
+
+        await applyRecommendedCrossarch(store, "hk4ecn", wine12, config, {
+          ensureLicense: async () => undefined,
+        });
+        await tick();
+        expect(config.useCrossarch).toBe(true);
+        expect(
+          (
+            vi.mocked(SettingSwitch).mock.lastCall?.[0] as Record<
+              string,
+              unknown
+            >
+          ).checked
+        ).toBe(true);
+
+        await applyRecommendedCrossarch(store, "hkrpgcn", wine12, config, {
+          ensureLicense: async () => undefined,
+        });
+        await tick();
+        expect(config.useCrossarch).toBe(false);
+        expect(
+          (
+            vi.mocked(SettingSwitch).mock.lastCall?.[0] as Record<
+              string,
+              unknown
+            >
+          ).checked
+        ).toBe(false);
+
         dispose();
         resolve();
       });

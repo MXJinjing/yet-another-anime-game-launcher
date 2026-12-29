@@ -34,7 +34,7 @@ export async function resolveWineStatus(
 ): Promise<WineStatus> {
   const { check, fallback } = { ...defaultDependencies, ...dependencies };
   // Reads the host architecture and macOS version first, so boot recommends
-  // the arm64 Wine 11.22 build only where it can actually run and falls back
+  // the arm64 Wine 12 build only where it can actually run and falls back
   // to the x86_64 Crossover build everywhere else.
   await initRecommendedWineDistro().catch(() => undefined);
   try {

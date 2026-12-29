@@ -9,6 +9,7 @@ import {
   isCrossarchHostSupported,
 } from "../../../wine/crossarch";
 import { requireD3DMetalLicense } from "../../../wine/d3dmetal";
+import { bindRecommendedSetting } from "../../recommended-settings";
 
 declare module "../../../config/config-def" {
   interface Config {
@@ -35,6 +36,7 @@ export async function createCrossarchConfig({
   }
 
   const [value, setValue] = createSignal(config.useCrossarch);
+  bindRecommendedSetting(config, "crossarch", setValue);
 
   async function onSave(apply: boolean) {
     assertValueDefined(config.useCrossarch);

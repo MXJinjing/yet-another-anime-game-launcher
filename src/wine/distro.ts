@@ -64,9 +64,9 @@ export const RECOMMENDED_WINE_DISTRO_ID =
 
 /**
  * Apple Silicon build recommended instead of the x86_64 Crossover build.
- * It is the same entry as the first `YAAGL_BUILTIN_WINE` item.
  */
-export const ARM64_RECOMMENDED_WINE_DISTRO_ID = "wine-11-22-alpha-1-arm64";
+export const ARM64_RECOMMENDED_WINE_DISTRO_ID =
+  "wine-12-0-rc3-arm64-v0-8-0-alpha-1";
 
 /** Host facts detected at boot; an empty object means "unknown host". */
 let recommendedWineHost: WineHostCriteria = {};
@@ -89,7 +89,7 @@ const RECOMMENDED_WINE_DISTRO: WineDistribution = {
 /**
  * Picks the recommended Wine for the host detected at boot.
  *
- * Apple Silicon on a macOS release the arm64 build supports gets Wine 11.22;
+ * Apple Silicon on a macOS release the arm64 build supports gets Wine 12;
  * Intel Macs, older macOS releases and hosts whose facts cannot be detected
  * keep the x86_64 Crossover build.
  */
