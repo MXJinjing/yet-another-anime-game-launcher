@@ -34,13 +34,17 @@ describe("recommended Wine by host architecture and macOS version", () => {
     await initRecommendedWineDistro(async () => ({}));
   });
 
-  it("recommends Wine 11.22 arm64 on a supported Apple Silicon Mac", async () => {
+  it("recommends Wine 12 arm64 on a supported Apple Silicon Mac", async () => {
     const distro = await initRecommendedWineDistro(async () => ({
       architecture: "arm64",
       macOSVersion: "27.0.0",
     }));
+    expect(ARM64_RECOMMENDED_WINE_DISTRO_ID).toBe(
+      "wine-12-0-rc3-arm64-v0-8-0-alpha-1"
+    );
     expect(distro.id).toBe(ARM64_RECOMMENDED_WINE_DISTRO_ID);
     expect(distro.attributes.architecture).toBe("arm64");
+    expect(distro.attributes.supportsCrossarch).toBe(true);
     expect(resolveRecommendedWineDistro().id).toBe(
       ARM64_RECOMMENDED_WINE_DISTRO_ID
     );
@@ -65,6 +69,14 @@ describe("recommended Wine by host architecture and macOS version", () => {
     const distro = await initRecommendedWineDistro(async () => ({
       architecture: "arm64",
       macOSVersion: "not-a-version",
+    }));
+    expect(distro.id).toBe(RECOMMENDED_WINE_DISTRO_ID);
+  });
+
+  it("keeps the Crossover build just below macOS 26.4", async () => {
+    const distro = await initRecommendedWineDistro(async () => ({
+      architecture: "arm64",
+      macOSVersion: "26.3.1",
     }));
     expect(distro.id).toBe(RECOMMENDED_WINE_DISTRO_ID);
   });

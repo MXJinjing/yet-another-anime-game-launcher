@@ -1,10 +1,13 @@
 import { booleanCodec, type Config, type ConfigStore } from "@config";
 import type { ConfigEntry } from "@config/config-entry";
+import { requireD3DMetalLicense } from "@wine/d3dmetal";
+import type { WineDistribution } from "@wine/distro";
 
 const entries = {
   steamPatch: { key: "config_steam_patch", ...booleanCodec },
   timeoutFix: { key: "config_timeout_fix", ...booleanCodec },
   blockNet: { key: "config_block_net", ...booleanCodec },
+  crossarch: { key: "config_use_crossarch", ...booleanCodec },
 } satisfies Record<string, ConfigEntry<boolean>>;
 
 type Setting = keyof typeof entries;
@@ -48,4 +51,47 @@ export async function applyRecommendedGameSettings(
       controls.get(config)?.[setting]?.(value);
     }
   }
+}
+
+export function recommendedUsesCrossarch(
+  channelId: string,
+  wineDistro?: WineDistribution
+): boolean {
+  return (
+    wineDistro?.attributes.supportsCrossarch === true &&
+    (channelId.startsWith("hk4e") || channelId.startsWith("nap"))
+  );
+}
+
+/**
+ * Applies the CrossArch half of the recommendation for a game's selected Wine:
+ * enabled for hk4e and nap on CrossArch-capable Wine 12, disabled elsewhere
+ * (including hkrpg, older macOS releases and Intel hosts on the Crossover build).
+ * Enabling never bypasses the Apple license review; declining keeps it off.
+ */
+export async function applyRecommendedCrossarch(
+  store: ConfigStore,
+  channelId: string,
+  wineDistro: WineDistribution | undefined,
+  config?: Partial<Config>,
+  deps: { ensureLicense?: () => Promise<void> } = {}
+): Promise<boolean> {
+  let value = recommendedUsesCrossarch(channelId, wineDistro);
+  const current = (await store.read(entries.crossarch)) ?? false;
+  if (value && !current) {
+    const ensureLicense = deps.ensureLicense ?? requireD3DMetalLicense;
+    try {
+      await ensureLicense();
+    } catch {
+      value = false;
+    }
+  }
+  if (current !== value) {
+    await store.write(entries.crossarch, value);
+  }
+  if (config) {
+    config.useCrossarch = value;
+    controls.get(config)?.crossarch?.(value);
+  }
+  return value;
 }

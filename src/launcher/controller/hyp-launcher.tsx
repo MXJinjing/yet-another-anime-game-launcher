@@ -18,6 +18,7 @@ import {
 } from "@settings";
 import { createConfigStore } from "@config";
 import {
+  applyRecommendedCrossarch,
   applyRecommendedGameSettings,
   getRecommendedGameSettings,
 } from "@settings/recommended-settings";
@@ -1635,9 +1636,12 @@ export async function createHypLauncher({
 
     async function applyLaunchPreset(game: HypGame) {
       try {
-        await applyRecommendedGameSettings(
-          createConfigStore(game.storage),
+        const store = createConfigStore(game.storage);
+        await applyRecommendedGameSettings(store, game.clientId, game.config);
+        await applyRecommendedCrossarch(
+          store,
           game.clientId,
+          await getSelectedInstalledWine(game),
           game.config
         );
       } catch (error) {
@@ -1685,6 +1689,12 @@ export async function createHypLauncher({
                 await candidate.client.refreshRuntimeReady();
               }
             }
+            await applyRecommendedCrossarch(
+              createConfigStore(game.storage),
+              game.clientId,
+              recommendedWine,
+              game.config
+            );
           } catch (error) {
             if (
               isDownloadCancelledError(error) ||
