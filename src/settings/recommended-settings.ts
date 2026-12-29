@@ -7,19 +7,23 @@ const entries = {
   steamPatch: { key: "config_steam_patch", ...booleanCodec },
   timeoutFix: { key: "config_timeout_fix", ...booleanCodec },
   blockNet: { key: "config_block_net", ...booleanCodec },
-  crossarch: { key: "config_use_crossarch", ...booleanCodec },
 } satisfies Record<string, ConfigEntry<boolean>>;
+const crossarchEntry: ConfigEntry<boolean> = {
+  key: "config_use_crossarch",
+  ...booleanCodec,
+};
 
 type Setting = keyof typeof entries;
+type BindableSetting = Setting | "crossarch";
 type GameSettings = Partial<Record<Setting, boolean>>;
 const controls = new WeakMap<
   Partial<Config>,
-  Partial<Record<Setting, (value: boolean) => void>>
+  Partial<Record<BindableSetting, (value: boolean) => void>>
 >();
 
 export function bindRecommendedSetting(
   config: Partial<Config>,
-  setting: Setting,
+  setting: BindableSetting,
   syncControl: (value: boolean) => void
 ) {
   const bound = controls.get(config) ?? {};
@@ -77,7 +81,7 @@ export async function applyRecommendedCrossarch(
   deps: { ensureLicense?: () => Promise<void> } = {}
 ): Promise<boolean> {
   let value = recommendedUsesCrossarch(channelId, wineDistro);
-  const current = (await store.read(entries.crossarch)) ?? false;
+  const current = (await store.read(crossarchEntry)) ?? false;
   if (value && !current) {
     const ensureLicense = deps.ensureLicense ?? requireD3DMetalLicense;
     try {
@@ -87,7 +91,7 @@ export async function applyRecommendedCrossarch(
     }
   }
   if (current !== value) {
-    await store.write(entries.crossarch, value);
+    await store.write(crossarchEntry, value);
   }
   if (config) {
     config.useCrossarch = value;
