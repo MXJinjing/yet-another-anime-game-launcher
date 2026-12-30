@@ -23,6 +23,7 @@ import {
 import { createResource, createSignal, For, Show } from "solid-js";
 import type { Locale } from "@locale";
 import { sophonDownloaderText } from "../../locale/sophon-downloader";
+import { errorMessage } from "../../runtime/error-message";
 import {
   SophonSettings,
   sophonDefaults,
@@ -104,7 +105,7 @@ function SophonSettingsForm(props: {
       setCommitted(next);
       setSaved(true);
     } catch (error) {
-      setError(String(error));
+      setError(errorMessage(error));
     } finally {
       setSaving(false);
     }

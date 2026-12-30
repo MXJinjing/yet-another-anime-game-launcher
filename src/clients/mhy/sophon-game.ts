@@ -16,6 +16,7 @@ import {
   validateSophonInstallSelection,
   type SophonInstallSelection,
 } from "../../integrations/sophon-install-options";
+import { errorMessage } from "../../runtime/error-message";
 import { getSophonClient } from "../../integrations/sophon-sidecar";
 import {
   isNewerGameVersion,
@@ -114,9 +115,7 @@ export function createSophonGame(
       try {
         sophonInstallSize(options, selection);
       } catch (error) {
-        throw new TaskFailedError(
-          error instanceof Error ? error.message : String(error)
-        );
+        throw new TaskFailedError(errorMessage(error));
       }
       await prepareGameDirectory(gameDir);
     }

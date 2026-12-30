@@ -21,9 +21,12 @@ import type { Locale } from "../locale";
 import {
   mergeSophonVoicePacks,
   sophonInstallSize,
+  toggleSophonVoiceGroup,
+  voiceGroupInstalled,
   type SophonInstallOptionsMetadata,
   type SophonInstallSelection,
 } from "../integrations/sophon-install-options";
+import { errorMessage } from "../runtime/error-message";
 import { humanFileSize } from "../runtime/format";
 
 const voiceLabels: Record<string, [string, string]> = {
@@ -82,7 +85,7 @@ export function SophonInstallModal(props: {
     try {
       return { catalog: await load(path) };
     } catch (error) {
-      return { error: error instanceof Error ? error.message : String(error) };
+      return { error: errorMessage(error) };
     }
   }
   const [options, { refetch }] = createResource(directory, path =>
@@ -151,7 +154,7 @@ export function SophonInstallModal(props: {
         });
       }
     } catch (error) {
-      setDirectoryError(error instanceof Error ? error.message : String(error));
+      setDirectoryError(errorMessage(error));
     } finally {
       setChoosingDirectory(false);
     }
@@ -170,6 +173,12 @@ export function SophonInstallModal(props: {
         };
   const voiceLocked = (pack: string) =>
     busy() || resuming() || installedVoicePacks().includes(pack);
+  const voiceGroupSelected = (fields: readonly string[]) =>
+    fields.length > 0 && fields.every(pack => voicePacks().includes(pack));
+  const voiceGroupLocked = (fields: readonly string[]) =>
+    busy() ||
+    resuming() ||
+    (fields.length > 0 && fields.every(pack => voiceLocked(pack)));
 
   const optionDetailColor = "var(--app-muted-ink, rgba(var(--app-ink), 0.72))";
   const optionStyle = {
@@ -407,38 +416,45 @@ export function SophonInstallModal(props: {
               </For>
             </Box>
           </Box>
-          <Show when={catalog()?.voicePacks.length}>
+          <Show when={catalog()?.voiceGroups.length}>
             <Box as="fieldset" border={0} p={0} minW={0}>
               <FormLabel as="legend" fontSize="$sm">
                 {zh ? "可选语音包" : "Optional voice packs"}
               </FormLabel>
               <Box {...choiceGrid}>
-                <For each={catalog()?.voicePacks}>
-                  {pack => (
+                <For each={catalog()?.voiceGroups}>
+                  {group => (
                     <Box
                       as="label"
                       {...optionStyle}
                       alignItems="center"
-                      data-selected={voicePacks().includes(pack.id)}
-                      data-disabled={voiceLocked(pack.id)}
-                      for={`${id}-voice-${pack.id}`}
+                      data-selected={voiceGroupSelected(group.fields[mode()])}
+                      data-disabled={voiceGroupLocked(group.fields[mode()])}
+                      for={`${id}-voice-${group.id}`}
                     >
                       <input
                         type="checkbox"
-                        id={`${id}-voice-${pack.id}`}
-                        checked={voicePacks().includes(pack.id)}
-                        disabled={voiceLocked(pack.id)}
-                        onChange={() =>
+                        id={`${id}-voice-${group.id}`}
+                        checked={voiceGroupSelected(group.fields[mode()])}
+                        disabled={voiceGroupLocked(group.fields[mode()])}
+                        onChange={event =>
                           setSelectedVoices(values =>
-                            values.includes(pack.id)
-                              ? values.filter(value => value !== pack.id)
-                              : [...values, pack.id]
+                            toggleSophonVoiceGroup(
+                              values,
+                              group.fields[mode()],
+                              event.currentTarget.checked
+                            )
                           )
                         }
                       />
                       <Text as="span" size="sm" fontWeight={500}>
-                        {voiceLabels[pack.id]?.[zh ? 1 : 0] ?? pack.id}
-                        <Show when={installedVoicePacks().includes(pack.id)}>
+                        {voiceLabels[group.id]?.[zh ? 1 : 0] ?? group.id}
+                        <Show
+                          when={voiceGroupInstalled(
+                            group.fields[mode()],
+                            installedVoicePacks()
+                          )}
+                        >
                           <Text
                             as="span"
                             size="xs"
@@ -456,7 +472,7 @@ export function SophonInstallModal(props: {
                         ml="auto"
                         flexShrink={0}
                       >
-                        {humanFileSize(pack.size)}
+                        {humanFileSize(group.size[mode()])}
                       </Text>
                     </Box>
                   )}

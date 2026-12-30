@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  isSophonVoicePackOf,
   resolveSophonInstallOptions,
   sophonInstallSize,
+  toggleSophonVoiceGroup,
   validateSophonInstallSelection,
+  voiceGroupInstalled,
 } from "@src/integrations/sophon-install-options";
 
 const config = {
@@ -84,6 +87,13 @@ describe("Sophon install catalog", () => {
         { mode: "base", size: 80, description: "Essentials" },
       ],
       voicePacks: [{ id: "en-us", size: 24 }],
+      voiceGroups: [
+        {
+          id: "en-us",
+          fields: { full: ["en-us"], base: ["en-us"] },
+          size: { full: 24, base: 24 },
+        },
+      ],
     });
     expect(
       sophonInstallSize(options, {
@@ -169,5 +179,117 @@ describe("Sophon install catalog", () => {
         { ...resume, voicePacks: ["ja-jp"] }
       )
     ).toThrow("saved");
+  });
+
+  it("aggregates split audio fields per language and mode while keeping exact fields for the RPC", () => {
+    const audioCategory = (matching_field: string, scenarios: string[]) => ({
+      type: "CATEGORY_TYPE_AUDIO",
+      matching_field,
+      scenarios,
+    });
+    const splitBranches = {
+      game_branches: [
+        {
+          game: { id: "game-id" },
+          main: {
+            tag: "1.2.3",
+            categories: [
+              shared,
+              audioCategory("en-us", []),
+              audioCategory("en-us-10103", [scenario.full]),
+              audioCategory("en-us-10104", [scenario.base]),
+              audioCategory("ja-jp", [scenario.full, scenario.base]),
+              audioCategory("en-usa", [scenario.full]),
+            ],
+          },
+        },
+      ],
+    };
+    const manifest = (matching_field: string, size: number) => ({
+      matching_field,
+      stats: { uncompressed_size: size, compressed_size: size },
+    });
+    const splitBuild = {
+      tag: "1.2.3",
+      manifests: [
+        build.manifests[0],
+        manifest("en-us", 30),
+        manifest("en-us-10103", 50),
+        manifest("en-us-10104", 10),
+        manifest("ja-jp", 40),
+        manifest("en-usa", 7),
+      ],
+    };
+
+    const options = resolveSophonInstallOptions(
+      config,
+      splitBranches,
+      splitBuild
+    );
+    expect(options.voiceGroups).toEqual([
+      {
+        id: "en-us",
+        fields: {
+          full: ["en-us", "en-us-10103"],
+          base: ["en-us", "en-us-10104"],
+        },
+        size: { full: 80, base: 40 },
+      },
+      {
+        id: "ja-jp",
+        fields: { full: ["ja-jp"], base: ["ja-jp"] },
+        size: { full: 40, base: 40 },
+      },
+    ]);
+
+    const [enGroup, jaGroup] = options.voiceGroups;
+    expect(
+      sophonInstallSize(options, {
+        mode: "full",
+        version: "1.2.3",
+        voicePacks: enGroup.fields.full,
+      })
+    ).toBe(180 + 80);
+    expect(
+      sophonInstallSize(options, {
+        mode: "base",
+        version: "1.2.3",
+        voicePacks: enGroup.fields.base,
+      })
+    ).toBe(80 + 40);
+
+    // Toggling one language only touches that language's fields for the
+    // current mode and never duplicates entries.
+    const pickedFull = toggleSophonVoiceGroup([], enGroup.fields.full, true);
+    expect(pickedFull).toEqual(["en-us", "en-us-10103"]);
+    expect(
+      toggleSophonVoiceGroup(pickedFull, enGroup.fields.full, true)
+    ).toEqual(pickedFull);
+
+    const switchedToBase = toggleSophonVoiceGroup(
+      [...pickedFull, ...jaGroup.fields.base],
+      enGroup.fields.base,
+      true
+    );
+    expect(switchedToBase).toContain("en-us-10103");
+    expect(switchedToBase).toContain("en-us-10104");
+    expect(switchedToBase).toContain("ja-jp");
+
+    const removedBase = toggleSophonVoiceGroup(
+      switchedToBase,
+      enGroup.fields.base,
+      false
+    );
+    expect(removedBase).toEqual(["ja-jp", "en-us-10103"]);
+    expect(toggleSophonVoiceGroup(removedBase, [], true)).toEqual(removedBase);
+
+    expect(isSophonVoicePackOf("en-us", "en-us")).toBe(true);
+    expect(isSophonVoicePackOf("en-us", "en-us-10103")).toBe(true);
+    expect(isSophonVoicePackOf("en-us", "en-usa")).toBe(false);
+    expect(voiceGroupInstalled(enGroup.fields.full, ["en-us"])).toBe(false);
+    expect(
+      voiceGroupInstalled(enGroup.fields.full, ["en-us", "en-us-10103"])
+    ).toBe(true);
+    expect(voiceGroupInstalled([], ["en-us"])).toBe(false);
   });
 });
