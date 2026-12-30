@@ -1,4 +1,6 @@
-const { bh3GlobalSuffix } = require("./src/constants/yaaglm-config.secret.json");
+const {
+  bh3GlobalSuffix,
+} = require("./src/constants/yaaglm-config.secret.json");
 const execa = require("execa");
 const crypto = require("crypto");
 const fs = require("fs-extra");
@@ -143,10 +145,7 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
   }
   const binaryName = `${config.cli.binaryName}-mac_${buildArch}`;
   const releaseDir = path.resolve(process.cwd(), "release", buildArch);
-  const appBundlePath = path.resolve(
-    releaseDir,
-    `${appDistributionName}.app`
-  );
+  const appBundlePath = path.resolve(releaseDir, `${appDistributionName}.app`);
 
   // read package.json
   const pkg = await fs.readJSON(path.resolve(process.cwd(), "package.json"));
@@ -155,51 +154,19 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
   await rimraf(appBundlePath);
   await fs.mkdir(appBundlePath);
   await fs.mkdir(path.resolve(appBundlePath, "Contents"));
+  await fs.mkdir(path.resolve(appBundlePath, "Contents", "MacOS"));
+  await fs.mkdir(path.resolve(appBundlePath, "Contents", "Resources"));
   await fs.mkdir(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS"
-    )
-  );
-  await fs.mkdir(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "Resources"
-    )
-  );
-  await fs.mkdir(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "Resources",
-      ".storage"
-    )
+    path.resolve(appBundlePath, "Contents", "Resources", ".storage")
   );
   // move binary to app folder
   await fs.move(
     path.resolve(process.cwd(), "dist", appname, binaryName),
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS",
-      binaryName
-    )
+    path.resolve(appBundlePath, "Contents", "MacOS", binaryName)
   );
   await fs.rename(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS",
-      binaryName
-    ),
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS",
-      appname
-    )
+    path.resolve(appBundlePath, "Contents", "MacOS", binaryName),
+    path.resolve(appBundlePath, "Contents", "MacOS", appname)
   );
 
   // move res.neu or resources.neu to app folder
@@ -209,12 +176,7 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
   const resourcesFile = resources.find(file => /res(ources)?/.test(file));
   await fs.copy(
     path.resolve(process.cwd(), "dist", appname, resourcesFile),
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "Resources",
-      resourcesFile
-    )
+    path.resolve(appBundlePath, "Contents", "Resources", resourcesFile)
   );
 
   // check if file exists
@@ -236,12 +198,7 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
   }
   // save icns file
   await fs.writeFile(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "Resources",
-      "icon.icns"
-    ),
+    path.resolve(appBundlePath, "Contents", "Resources", "icon.icns"),
     icns.encode()
   );
 
@@ -252,12 +209,7 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
 
   //
   await fs.writeFile(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS",
-      "parameterized"
-    ),
+    path.resolve(appBundlePath, "Contents", "MacOS", "parameterized"),
     `#!/usr/bin/env bash
 SCRIPT_DIR="$( cd -- "$( dirname -- "\${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 APST_DIR="$HOME/Library/Application Support/${appSupportDirectory}"
@@ -273,21 +225,11 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
   );
 
   await fs.chmod(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS",
-      "parameterized"
-    ),
+    path.resolve(appBundlePath, "Contents", "MacOS", "parameterized"),
     0o755
   );
   await fs.chmod(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "MacOS",
-      appname
-    ),
+    path.resolve(appBundlePath, "Contents", "MacOS", appname),
     0o755
   );
   // copy sidecar
@@ -299,7 +241,11 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
     `sidecar`
   );
   const buildArchs = buildArch == "universal" ? ["arm64", "x64"] : [buildArch];
-  const windowProbeBuildDir = path.resolve(process.cwd(), ".tmp", "window-probe");
+  const windowProbeBuildDir = path.resolve(
+    process.cwd(),
+    ".tmp",
+    "window-probe"
+  );
   await fs.ensureDir(windowProbeBuildDir);
   for (const arch of buildArchs) {
     const output = path.resolve(windowProbeBuildDir, arch, "window-probe");
@@ -320,15 +266,20 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
   }
   for (const entry of await fs.readdir(sidecarSrc)) {
     if (["arm64", "x64", "sophon_server"].includes(entry)) continue;
-    await fs.copy(path.resolve(sidecarSrc, entry), path.resolve(sidecarDst, entry), {
-      preserveTimestamps: true,
-    });
+    await fs.copy(
+      path.resolve(sidecarSrc, entry),
+      path.resolve(sidecarDst, entry),
+      {
+        preserveTimestamps: true,
+      }
+    );
   }
   for (const arch of buildArchs) {
     const destination = path.resolve(sidecarDst, arch);
     await fs.copy(path.resolve(sidecarSrc, arch), destination, {
       preserveTimestamps: true,
-      filter: source => !["sophon_server", "sophon-swift"].includes(path.basename(source)),
+      filter: source =>
+        !["sophon_server", "sophon-swift"].includes(path.basename(source)),
     });
     if (includeSophon) {
       await fs.copy(
@@ -337,7 +288,7 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
         { preserveTimestamps: true }
       );
     }
-    if (channel === "mhycn" || channel === "hk4ecn") {
+    if (channel === "mhycn" || channel === "hk4ecn" || channel === "hkrpgcn") {
       await execa("bash", [
         "scripts/stage-wish-history.sh",
         path.resolve(sidecarDst, ".."),
@@ -362,12 +313,12 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
         return dirent.isDirectory()
           ? getFiles(res)
           : dirent.isFile()
-            ? dirent.name.split(".").length == 1
-              ? fs.chmod(res, 0o755).then(() => {
+          ? dirent.name.split(".").length == 1
+            ? fs.chmod(res, 0o755).then(() => {
                 console.log("chmod +x " + res);
               })
-              : Promise.resolve()
-            : Promise.resolve();
+            : Promise.resolve()
+          : Promise.resolve();
       })
     );
   })(sidecarDst);
@@ -375,11 +326,7 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
   // chmod executable
   // create info.plist file
   await fs.writeFile(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "Info.plist"
-    ),
+    path.resolve(appBundlePath, "Contents", "Info.plist"),
     `<?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0">
@@ -426,12 +373,7 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
     appname
   );
   const helperBinaryPaths = buildArchs.map(arch =>
-    path.resolve(
-      sidecarDst,
-      arch,
-      "yaaglm-hosts-helper",
-      "yaaglm-hosts-helper"
-    )
+    path.resolve(sidecarDst, arch, "yaaglm-hosts-helper", "yaaglm-hosts-helper")
   );
   const windowProbeBinaryPaths = buildArchs.map(arch =>
     path.resolve(sidecarDst, arch, "window-probe", "window-probe")
@@ -457,7 +399,12 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
   const helperSha256ByArch = {};
   for (const arch of buildArchs) {
     helperSha256ByArch[arch] = sha256(
-      path.resolve(sidecarDst, arch, "yaaglm-hosts-helper", "yaaglm-hosts-helper")
+      path.resolve(
+        sidecarDst,
+        arch,
+        "yaaglm-hosts-helper",
+        "yaaglm-hosts-helper"
+      )
     );
   }
   const helperSha256 =
@@ -469,16 +416,13 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
   );
   const helperVersion = (await fs.readFile(helperVersionPath, "utf8")).trim();
   if (!helperVersion) {
-    throw new Error(`Missing Hosts Helper release version: ${helperVersionPath}`);
+    throw new Error(
+      `Missing Hosts Helper release version: ${helperVersionPath}`
+    );
   }
 
   await fs.writeJSON(
-    path.resolve(
-      appBundlePath,
-      "Contents",
-      "Resources",
-      "build-manifest.json"
-    ),
+    path.resolve(appBundlePath, "Contents", "Resources", "build-manifest.json"),
     {
       bundleId,
       version: config.version,

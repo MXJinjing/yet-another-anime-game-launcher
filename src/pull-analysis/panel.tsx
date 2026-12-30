@@ -19,10 +19,11 @@ import { initialCatalog, type CatalogItem } from "./hk4e-catalog";
 import { loadHk4eCatalog } from "./hk4e-catalog-refresh";
 import {
   archiveFromHistoryReply,
+  historyOnlineStatusDetail,
+  historyReadFailureMessage,
   readGameHistory,
   type HistoryProgress,
   type HistoryReply,
-  type OnlineHistoryStatus,
 } from "./history-local";
 import {
   mergeLocalArchive,
@@ -201,39 +202,6 @@ export function PullAnalysisDialog(props: {
     setVisiblePulls(50);
   }
 
-  function historySyncDetail(status?: OnlineHistoryStatus) {
-    switch (status) {
-      case "no-link":
-      case "expired":
-        return t(
-          "请在游戏内重新打开祈愿历史以更新临时授权。",
-          "Reopen Wish History in the game to renew access."
-        );
-      case "rate-limited":
-        return t(
-          "祈愿服务限制了请求频率。",
-          "The Wish History service rate-limited the request."
-        );
-      case "needs-attention":
-        return t(
-          "请在游戏内处理祈愿服务的验证提示。",
-          "Complete the verification in the game."
-        );
-      case "unavailable":
-        return t(
-          "暂时无法连接祈愿服务。",
-          "The Wish History service is temporarily unavailable."
-        );
-      case "incomplete":
-        return t(
-          "祈愿服务的分页读取未完成。",
-          "The Wish History sync did not finish."
-        );
-      default:
-        return undefined;
-    }
-  }
-
   function historyNoun() {
     return props.game === "hkrpg"
       ? t("跃迁历史", "Warp History")
@@ -307,21 +275,19 @@ export function PullAnalysisDialog(props: {
         setSyncProgress,
         props.game
       );
-      const detail = historySyncDetail(reply.onlineStatus);
+      const detail = historyOnlineStatusDetail(
+        reply.onlineStatus,
+        props.chinese
+      );
       if (reply.state !== "ok") {
         setReadDialog({
           step: "problem",
-          detail:
-            detail ??
-            (reply.state === "no-history"
-              ? t(
-                  `没有读到${historyNoun()}。请先在游戏内打开${historyNoun()}，或改为只读本地缓存。`,
-                  `No ${historyNoun()} was found. Open it in the game first, or read the local cache instead.`
-                )
-              : t(
-                  "无法读取本地游戏缓存。",
-                  "Could not read the local game cache."
-                )),
+          detail: historyReadFailureMessage(
+            reply,
+            mode,
+            props.chinese,
+            props.game
+          ),
         });
         return;
       }

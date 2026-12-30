@@ -34,6 +34,81 @@ export function historyAccountLanguage(lang?: string) {
   return trimmed || "zh-cn";
 }
 
+/**
+ * Explanation for a non-ok online authorization/service status, also used as
+ * the warning detail when online sync fell back to local cache.
+ */
+export function historyOnlineStatusDetail(
+  status: OnlineHistoryStatus | undefined,
+  chinese: boolean
+): string | undefined {
+  switch (status) {
+    case "no-link":
+    case "expired":
+      return chinese
+        ? "请在游戏内重新打开历史记录以更新临时授权。"
+        : "Reopen Wish History in the game to renew access.";
+    case "rate-limited":
+      return chinese
+        ? "历史记录服务限制了请求频率。"
+        : "The Wish History service rate-limited the request.";
+    case "needs-attention":
+      return chinese
+        ? "请在游戏内处理历史记录服务的验证提示。"
+        : "Complete the verification in the game.";
+    case "unavailable":
+      return chinese
+        ? "暂时无法连接历史记录服务。"
+        : "The Wish History service is temporarily unavailable.";
+    case "incomplete":
+      return chinese
+        ? "历史记录的分页读取未完成。"
+        : "The Wish History sync did not finish.";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Message for a read that produced no archive: distinguishes an unavailable
+ * reader binary from unparseable replies, local cache with no entries, and
+ * online service statuses.
+ */
+export function historyReadFailureMessage(
+  reply: {
+    state: "no-history" | "invalid" | "unavailable";
+    onlineStatus?: OnlineHistoryStatus;
+  },
+  mode: "online" | "cache",
+  chinese: boolean,
+  game: PullGame
+): string {
+  const onlineDetail = historyOnlineStatusDetail(reply.onlineStatus, chinese);
+  if (onlineDetail) return onlineDetail;
+
+  if (reply.state === "unavailable") {
+    return chinese
+      ? "抽卡记录读取组件不可用或运行异常。请重启启动器后重试，若问题仍在请确认安装包完整；也可以导入 UIGF 文件。"
+      : "The history reader component is unavailable or failed to run. Restart the launcher and retry, or check your installation and import a UIGF file.";
+  }
+  if (reply.state === "invalid") {
+    return chinese
+      ? "读取记录时返回了无法识别的数据，请重试，或在游戏内重新打开历史页面后再试。"
+      : "Received unreadable history data. Retry, or reopen the history page in the game and try again.";
+  }
+
+  const nounZh = game === "hkrpg" ? "跃迁历史" : "祈愿历史";
+  const nounEn = game === "hkrpg" ? "Warp History" : "Wish History";
+  if (mode === "cache") {
+    return chinese
+      ? `本地缓存中还没有读到${nounZh}。请先在游戏内打开${nounZh}后再试，或改为在线读取。`
+      : `No ${nounEn} was found in local cache. Open it in the game first, or try an online read.`;
+  }
+  return chinese
+    ? `没有读到${nounZh}。请先在游戏内打开${nounZh}后再试，或改为只读本地缓存。`
+    : `No ${nounEn} was found. Open it in the game first, or read the local cache instead.`;
+}
+
 export type HistoryProgress =
   | { phase: "online"; pool: string; pages: number; records: number }
   | { phase: "cache" };
