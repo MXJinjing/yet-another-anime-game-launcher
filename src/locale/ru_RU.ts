@@ -522,4 +522,12 @@ export const ru_RU: typeof zh_CN = {
     "Запускает программы x86_64 через Apple CrossArchitecture в поддерживаемых сборках Wine ARM64 (требуется macOS 26.4 или новее, по умолчанию выключено). При первом включении необходимо принять лицензию Apple.",
   SETTING_CROSSARCH_WINE_HINT:
     "Выбранная версия Wine не поддерживает CrossArch; для включения переключитесь на Wine 12.0-rc3 ARM64.",
+  SETTING_COPY_LOGS: "Копировать логи",
+  SETTING_COPY_LOGS_LAUNCHER: "Лаунчер",
+  SETTING_COPY_LOGS_GAME: "Игра",
+  SETTING_COPY_LOGS_SUCCESS: "Логи скопированы в буфер обмена",
+  SETTING_COPY_LOGS_SUCCESS_DESC:
+    "Скопировано: {0}. Нажмите ⌘V, чтобы вставить.",
+  SETTING_COPY_LOGS_EMPTY: "Файлы логов не найдены.",
+  SETTING_COPY_LOGS_FAILED: "Не удалось скопировать логи",
 };

@@ -510,4 +510,11 @@ export const th_TH: typeof zh_CN = {
     "เรียกใช้โปรแกรม x86_64 ผ่าน Apple CrossArchitecture บน Wine ARM64 ที่รองรับ (ต้องใช้ macOS 26.4 ขึ้นไป ปิดไว้เป็นค่าเริ่มต้น) คุณต้องยอมรับสัญญาอนุญาตของ Apple เมื่อเปิดใช้งานครั้งแรก",
   SETTING_CROSSARCH_WINE_HINT:
     "Wine ที่เลือกไม่รองรับ CrossArch โปรดสลับไปใช้ Wine 12.0-rc3 ARM64 เพื่อเปิดใช้งาน",
+  SETTING_COPY_LOGS: "คัดลอกบันทึก",
+  SETTING_COPY_LOGS_LAUNCHER: "ตัวเปิด",
+  SETTING_COPY_LOGS_GAME: "เกม",
+  SETTING_COPY_LOGS_SUCCESS: "คัดลอกไฟล์บันทึกไปยังคลิปบอร์ดแล้ว",
+  SETTING_COPY_LOGS_SUCCESS_DESC: "คัดลอก {0} แล้ว กด ⌘V เพื่อวางและแชร์",
+  SETTING_COPY_LOGS_EMPTY: "ไม่พบไฟล์บันทึก",
+  SETTING_COPY_LOGS_FAILED: "ไม่สามารถคัดลอกไฟล์บันทึกได้",
 };
