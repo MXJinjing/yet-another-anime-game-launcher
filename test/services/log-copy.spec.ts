@@ -52,7 +52,7 @@ describe("copyFilesToClipboard", () => {
   });
 
   it("invokes osascript JXA with the script and paths in order", async () => {
-    const run = vi.fn(async () => ({}));
+    const run = vi.fn(async (..._args: [string[]]) => ({}));
     await copyFilesToClipboard(["/a/1.log", "/b/2.log"], run);
     expect(run).toHaveBeenCalledTimes(1);
     const command = run.mock.calls[0][0];
@@ -68,7 +68,7 @@ describe("copyFilesToClipboard", () => {
 });
 
 describe("copyLogsToClipboard", () => {
-  const run = vi.fn(async () => ({}));
+  const run = vi.fn(async (..._args: [string[]]) => ({}));
 
   it("copies existing launcher logs and skips missing ones", async () => {
     run.mockClear();
