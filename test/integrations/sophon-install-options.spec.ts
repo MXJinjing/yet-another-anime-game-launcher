@@ -284,7 +284,7 @@ describe("Sophon install catalog", () => {
       enGroup.fields.base,
       false
     );
-    expect(removedBase).toEqual(["ja-jp", "en-us-10103"]);
+    expect(removedBase).toEqual(["en-us-10103", "ja-jp"]);
     expect(toggleSophonVoiceGroup(removedBase, [], true)).toEqual(removedBase);
 
     expect(isSophonVoicePackOf("en-us", "en-us")).toBe(true);
