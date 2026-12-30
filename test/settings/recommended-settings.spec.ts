@@ -36,7 +36,7 @@ describe("recommended game settings", () => {
     expect(getRecommendedGameSettings("hkrpgcn", otherArm64Wine)).toEqual({
       blockNet: true,
     });
-    // Without a selected distro, unknown host facts fall back to Wine 11.
+    // Without a selected distro, host blocking stays enabled conservatively.
     expect(getRecommendedGameSettings("hkrpgos")).toEqual({ blockNet: true });
     expect(getRecommendedGameSettings("bh3glb")).toEqual({});
   });

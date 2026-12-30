@@ -1,11 +1,8 @@
 import { booleanCodec, type Config, type ConfigStore } from "@config";
 import type { ConfigEntry } from "@config/config-entry";
 import { requireD3DMetalLicense } from "@wine/d3dmetal";
-import {
-  ARM64_RECOMMENDED_WINE_DISTRO_ID,
-  resolveRecommendedWineDistro,
-  type WineDistribution,
-} from "@wine/distro";
+import type { WineDistribution } from "@wine/distro";
+import { ARM64_RECOMMENDED_WINE_DISTRO_ID } from "@wine/recommended-wine";
 
 const entries = {
   steamPatch: { key: "config_steam_patch", ...booleanCodec },
@@ -37,13 +34,13 @@ export function bindRecommendedSetting(
 
 /**
  * Upstream disables host blocking for hkrpg when paired with the recommended
- * ARM64 Wine 12, and keeps it enabled on the Wine 11 Crossover fallback.
+ * ARM64 Wine 12, and keeps it enabled on the Wine 11 Crossover fallback or
+ * when the selected Wine is unknown.
  */
 export function recommendedHkrpgBlockNet(
   wineDistro?: WineDistribution
 ): boolean {
-  const target = wineDistro ?? resolveRecommendedWineDistro();
-  return target.id !== ARM64_RECOMMENDED_WINE_DISTRO_ID;
+  return wineDistro?.id !== ARM64_RECOMMENDED_WINE_DISTRO_ID;
 }
 
 export function getRecommendedGameSettings(
