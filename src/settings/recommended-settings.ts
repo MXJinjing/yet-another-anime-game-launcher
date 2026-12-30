@@ -1,7 +1,11 @@
 import { booleanCodec, type Config, type ConfigStore } from "@config";
 import type { ConfigEntry } from "@config/config-entry";
 import { requireD3DMetalLicense } from "@wine/d3dmetal";
-import type { WineDistribution } from "@wine/distro";
+import {
+  ARM64_RECOMMENDED_WINE_DISTRO_ID,
+  resolveRecommendedWineDistro,
+  type WineDistribution,
+} from "@wine/distro";
 
 const entries = {
   steamPatch: { key: "config_steam_patch", ...booleanCodec },
@@ -31,20 +35,36 @@ export function bindRecommendedSetting(
   controls.set(config, bound);
 }
 
-export function getRecommendedGameSettings(channelId: string): GameSettings {
+/**
+ * Upstream disables host blocking for hkrpg when paired with the recommended
+ * ARM64 Wine 12, and keeps it enabled on the Wine 11 Crossover fallback.
+ */
+export function recommendedHkrpgBlockNet(
+  wineDistro?: WineDistribution
+): boolean {
+  const target = wineDistro ?? resolveRecommendedWineDistro();
+  return target.id !== ARM64_RECOMMENDED_WINE_DISTRO_ID;
+}
+
+export function getRecommendedGameSettings(
+  channelId: string,
+  wineDistro?: WineDistribution
+): GameSettings {
   if (channelId.startsWith("hk4e") || channelId.startsWith("nap")) {
     return { steamPatch: true, timeoutFix: true, blockNet: false };
   }
-  if (channelId.startsWith("hkrpg")) return { blockNet: true };
+  if (channelId.startsWith("hkrpg"))
+    return { blockNet: recommendedHkrpgBlockNet(wineDistro) };
   return {};
 }
 
 export async function applyRecommendedGameSettings(
   store: ConfigStore,
   channelId: string,
-  config?: Partial<Config>
+  config?: Partial<Config>,
+  wineDistro?: WineDistribution
 ) {
-  const preset = getRecommendedGameSettings(channelId);
+  const preset = getRecommendedGameSettings(channelId, wineDistro);
   for (const setting of Object.keys(preset) as Setting[]) {
     const value = preset[setting];
     if (value === undefined) continue;
