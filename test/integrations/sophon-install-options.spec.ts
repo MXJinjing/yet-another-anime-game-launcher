@@ -243,13 +243,17 @@ describe("Sophon install catalog", () => {
     ]);
 
     const [enGroup, jaGroup] = options.voiceGroups;
+    expect(options.modes).toEqual([
+      { mode: "full", size: 80, description: "Full resources" },
+      { mode: "base", size: 80, description: "Essentials" },
+    ]);
     expect(
       sophonInstallSize(options, {
         mode: "full",
         version: "1.2.3",
         voicePacks: enGroup.fields.full,
       })
-    ).toBe(180 + 80);
+    ).toBe(80 + 80);
     expect(
       sophonInstallSize(options, {
         mode: "base",
