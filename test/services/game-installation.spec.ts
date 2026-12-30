@@ -58,6 +58,35 @@ describe("selectGameInstallationDirectory", () => {
     );
   });
 
+  it("rejects /Applications, ~/Applications and their subdirectories", async () => {
+    const locale = createLocale();
+    const responses = [
+      "/Applications",
+      "/Applications/",
+      "/Applications/Games",
+      "/Users/test/Applications",
+      "/Users/test/Applications/Game",
+      "/Users/test/Applications2/Game",
+      "/Applications2/Game",
+      "/Users/test/Game",
+    ];
+    const path = await selectGameInstallationDirectory(locale, {
+      openFolderDialog: async () => responses.shift() ?? "",
+      getHome: async () => "/Users/test",
+      log: async () => undefined,
+    });
+
+    expect(path).toBe("/Users/test/Applications2/Game");
+    expect(locale.alert).toHaveBeenCalledTimes(5);
+    for (let index = 1; index <= 5; index++) {
+      expect(locale.alert).toHaveBeenNthCalledWith(
+        index,
+        "PATH_INVALID",
+        "PATH_INVALID_FORBIDDEN_DIR"
+      );
+    }
+  });
+
   it("does not treat a same-prefix home path as a protected directory", async () => {
     const locale = createLocale();
     await expect(
