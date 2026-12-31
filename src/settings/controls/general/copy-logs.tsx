@@ -1,0 +1,75 @@
+import { Button, FormControl, FormLabel, HStack, Text } from "@hope-ui/solid";
+import { createSignal, Show } from "solid-js";
+import type { Locale } from "@locale";
+import { copyLogsToClipboard, type LogCopyKind } from "@services/log-copy";
+
+export function CopyLogsControl(props: { locale: Locale }) {
+  const { locale } = props;
+  const [working, setWorking] = createSignal(false);
+  const [message, setMessage] = createSignal("");
+  const [failed, setFailed] = createSignal(false);
+
+  async function run(kind: LogCopyKind) {
+    if (working()) return;
+    setWorking(true);
+    setFailed(false);
+    setMessage("");
+    try {
+      const result = await copyLogsToClipboard(kind);
+      if (result.status === "empty") {
+        setMessage(locale.get("SETTING_COPY_LOGS_EMPTY"));
+      } else {
+        setMessage(
+          locale.format("SETTING_COPY_LOGS_SUCCESS_DESC", [
+            result.fileNames.join(", "),
+          ])
+        );
+      }
+    } catch (cause) {
+      setFailed(true);
+      setMessage(
+        `${locale.get("SETTING_COPY_LOGS_FAILED")}: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`
+      );
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <FormControl w="100%">
+      <FormLabel>{locale.get("SETTING_COPY_LOGS")}</FormLabel>
+      <HStack mt="$2" spacing="$2" flexWrap="wrap">
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={working()}
+          onClick={() => run("launcher")}
+        >
+          {locale.get("SETTING_COPY_LOGS_LAUNCHER")}
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={working()}
+          onClick={() => run("game")}
+        >
+          {locale.get("SETTING_COPY_LOGS_GAME")}
+        </Button>
+      </HStack>
+      <Show when={message()}>
+        <Text
+          mt="$1"
+          size="xs"
+          color={failed() ? "$danger10" : "$neutral11"}
+          role="status"
+          userSelect="text"
+          style={{ "overflow-wrap": "anywhere" }}
+        >
+          {message()}
+        </Text>
+      </Show>
+    </FormControl>
+  );
+}

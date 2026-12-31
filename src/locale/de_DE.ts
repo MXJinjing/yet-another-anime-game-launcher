@@ -527,4 +527,12 @@ export const de_DE: typeof zh_CN = {
     "Führt x86_64-Programme über Apples CrossArchitecture auf unterstützten ARM64-Wine-Versionen aus (erfordert macOS 26.4 oder neuer, standardmäßig deaktiviert). Beim ersten Aktivieren müssen Sie die Apple-Lizenz akzeptieren.",
   SETTING_CROSSARCH_WINE_HINT:
     "Die ausgewählte Wine-Version unterstützt CrossArch nicht. Wechseln Sie zu Wine 12.0-rc3 ARM64, um diese Option zu aktivieren.",
+  SETTING_COPY_LOGS: "Logs kopieren",
+  SETTING_COPY_LOGS_LAUNCHER: "Launcher",
+  SETTING_COPY_LOGS_GAME: "Spiel",
+  SETTING_COPY_LOGS_SUCCESS: "Protokolle in die Zwischenablage kopiert",
+  SETTING_COPY_LOGS_SUCCESS_DESC:
+    "{0} kopiert. Mit ⌘V einfügen, um sie zu teilen.",
+  SETTING_COPY_LOGS_EMPTY: "Keine Protokolldateien gefunden.",
+  SETTING_COPY_LOGS_FAILED: "Protokolle konnten nicht kopiert werden",
 };

@@ -500,4 +500,11 @@ export const zh_CN = {
     "在支持的 ARM64 Wine 中通过 Apple CrossArchitecture 运行 x86_64 程序（需 macOS 26.4 及以上，默认关闭）。首次开启需同意 Apple 许可。",
   SETTING_CROSSARCH_WINE_HINT:
     "当前所选 Wine 不支持 CrossArch，请改用 Wine 12.0-rc3 ARM64 后再开启。",
+  SETTING_COPY_LOGS: "复制日志",
+  SETTING_COPY_LOGS_LAUNCHER: "启动器",
+  SETTING_COPY_LOGS_GAME: "游戏",
+  SETTING_COPY_LOGS_SUCCESS: "已将日志文件复制到剪贴板",
+  SETTING_COPY_LOGS_SUCCESS_DESC: "已复制 {0}。按 ⌘V 粘贴分享。",
+  SETTING_COPY_LOGS_EMPTY: "未找到日志文件。",
+  SETTING_COPY_LOGS_FAILED: "复制日志文件失败",
 };
