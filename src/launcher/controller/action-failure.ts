@@ -1,3 +1,4 @@
+import { errorMessage } from "@runtime/error-message";
 import { notificationService } from "@hope-ui/solid";
 import { log } from "@logging/logger";
 import type { Locale, LocaleTextKey } from "@locale";
@@ -12,7 +13,7 @@ export async function reportActionFailure(
   titleKey: LocaleTextKey,
   error: unknown
 ) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   await log(`Launcher action failed (${titleKey}): ${message}`);
   notificationService.show({
     status: "danger",

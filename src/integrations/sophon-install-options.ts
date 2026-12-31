@@ -6,6 +6,43 @@ export interface SophonInstallSelection {
   version: string;
 }
 
+export const SOPHON_VOICE_LANGUAGES = [
+  "en-us",
+  "ja-jp",
+  "ko-kr",
+  "zh-cn",
+] as const;
+export type SophonVoiceLanguage = (typeof SOPHON_VOICE_LANGUAGES)[number];
+
+export interface SophonVoiceGroup {
+  id: SophonVoiceLanguage;
+  fields: Record<SophonInstallMode, string[]>;
+  size: Record<SophonInstallMode, number>;
+}
+
+/**
+ * A language can be split into content-specific manifests (for example
+ * "en-us" and "en-us-10103"). They belong to one user-facing voice pack.
+ */
+export function isSophonVoicePackOf(language: string, field: string): boolean {
+  return field === language || field.startsWith(`${language}-`);
+}
+
+/**
+ * Selects or deselects all exact manifest fields for one language group while
+ * preserving fields belonging to other languages or installation modes.
+ */
+export function toggleSophonVoiceGroup(
+  selected: readonly string[],
+  groupFields: readonly string[],
+  checked: boolean
+): string[] {
+  if (!groupFields.length) return [...selected];
+  if (checked) return [...new Set([...selected, ...groupFields])];
+  const remove = new Set(groupFields);
+  return selected.filter(field => !remove.has(field));
+}
+
 interface GameIdentity {
   id: string;
 }
@@ -47,9 +84,20 @@ export interface SophonInstallOptionsMetadata {
   version: string;
   modes: { mode: SophonInstallMode; description?: string; size: number }[];
   voicePacks: { id: string; size: number }[];
+  voiceGroups: SophonVoiceGroup[];
   installedVoicePacks?: string[];
   resumeUpdate?: boolean;
   resume?: SophonInstallSelection;
+}
+
+export function voiceGroupInstalled(
+  groupFields: readonly string[],
+  installed: readonly string[]
+): boolean {
+  return (
+    groupFields.length > 0 &&
+    groupFields.every(pack => installed.includes(pack))
+  );
 }
 
 export function mergeSophonVoicePacks(
@@ -140,12 +188,60 @@ export function resolveSophonInstallOptions(
       throw new Error("Invalid shared resource and audio manifest.");
     return { id, size: sizeOf(id) };
   });
+  // The bundled Sophon RPC expects exact matching_field IDs rather than bare
+  // language codes, so groups expand back to exact fields per install mode.
+  // Scenario-independent audio categories (empty scenarios) apply to both.
+  const audioFieldsForMode = (mode: SophonInstallMode) => {
+    const scenario = `CATEGORY_SCENARIO_${mode.toUpperCase()}`;
+    return [
+      ...new Set(
+        entry.main.categories
+          .filter(
+            category =>
+              category.type === "CATEGORY_TYPE_AUDIO" &&
+              (category.scenarios.length === 0 ||
+                category.scenarios.includes(scenario))
+          )
+          .map(category => category.matching_field)
+      ),
+    ];
+  };
+  const fullAudioFields = audioFieldsForMode("full");
+  const baseAudioFields = audioFieldsForMode("base");
+  const sumFields = (ids: readonly string[]) => {
+    const size = ids.reduce((total, id) => total + sizeOf(id), 0);
+    if (!Number.isSafeInteger(size))
+      throw new Error("Invalid installation size.");
+    return size;
+  };
+  const voiceGroups: SophonVoiceGroup[] = SOPHON_VOICE_LANGUAGES.flatMap(
+    language => {
+      const fullFields = fullAudioFields.filter(field =>
+        isSophonVoicePackOf(language, field)
+      );
+      const baseFields = baseAudioFields.filter(field =>
+        isSophonVoicePackOf(language, field)
+      );
+      if (!voicePacks.some(pack => isSophonVoicePackOf(language, pack.id)))
+        return [];
+      return [
+        {
+          id: language,
+          fields: { full: fullFields, base: baseFields },
+          size: {
+            full: sumFields(fullFields),
+            base: sumFields(baseFields),
+          },
+        },
+      ];
+    }
+  );
   const maxSize =
     Math.max(...modes.map(mode => mode.size)) +
     voicePacks.reduce((total, pack) => total + pack.size, 0);
   if (!Number.isSafeInteger(maxSize))
     throw new Error("Invalid installation size.");
-  return { version: build.tag, modes, voicePacks };
+  return { version: build.tag, modes, voicePacks, voiceGroups };
 }
 
 export function sophonInstallSize(

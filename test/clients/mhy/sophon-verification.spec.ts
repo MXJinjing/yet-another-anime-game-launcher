@@ -30,6 +30,7 @@ const catalog: SophonInstallOptionsMetadata = {
     { id: "ja-jp", size: 25 },
     { id: "en-us", size: 30 },
   ],
+  voiceGroups: [],
   installedVoicePacks: ["ja-jp"],
   resumeUpdate: true,
 };
