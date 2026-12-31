@@ -533,4 +533,16 @@ export const es_ES: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "Se copió {0}. Pega con ⌘V para compartir.",
   SETTING_COPY_LOGS_EMPTY: "No se encontraron archivos de registro.",
   SETTING_COPY_LOGS_FAILED: "Error al copiar los registros",
+  SETTING_STAGING_CLEAN_LABEL: "Limpieza de restos de descarga",
+  SETTING_STAGING_CLEAN_DESC:
+    "Elimina las carpetas temporales .tmp y .ariatmp dentro de las carpetas de juego (instalaciones interrumpidas o caché de predescarga). No toca los archivos del juego; las predescargas parciales que aún necesites deberán volver a descargarse.",
+  SETTING_STAGING_CLEAN_BUTTON: "Analizar y limpiar",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "Se encontraron {1} carpetas temporales que ocupan unos {0}. ¿Limpiarlas? Se eliminarán también las cachés de instalación o predescarga incompletas.",
+  SETTING_STAGING_CLEAN_EMPTY: "No se encontraron restos temporales.",
+  SETTING_STAGING_CLEAN_SUCCESS:
+    "Se limpiaron unos {0} de archivos temporales.",
+  SETTING_STAGING_CLEAN_BUSY:
+    "Espera a que terminen las descargas o tareas activas antes de limpiar.",
+  SETTING_STAGING_CLEAN_FAILED: "Error al limpiar: {0}",
 };

@@ -517,4 +517,15 @@ export const th_TH: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "คัดลอก {0} แล้ว กด ⌘V เพื่อวางและแชร์",
   SETTING_COPY_LOGS_EMPTY: "ไม่พบไฟล์บันทึก",
   SETTING_COPY_LOGS_FAILED: "ไม่สามารถคัดลอกไฟล์บันทึกได้",
+  SETTING_STAGING_CLEAN_LABEL: "ล้างไฟล์ตกค้างจากการดาวน์โหลด",
+  SETTING_STAGING_CLEAN_DESC:
+    "ลบโฟลเดอร์ชั่วคราว .tmp และ .ariatmp ภายในโฟลเดอร์เกม (จากการติดตั้งหรือการดาวน์โหลดล่วงหน้าที่สะดุด) โดยไม่แตะต้องไฟล์ตัวเกม หากยังต้องการไฟล์ดาวน์โหลดล่วงหน้าที่ยังไม่สมบูรณ์ จะต้องดาวน์โหลดใหม่",
+  SETTING_STAGING_CLEAN_BUTTON: "สแกนและล้าง",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "พบโฟลเดอร์ชั่วคราว {1} แห่ง ใช้พื้นที่ประมาณ {0} ต้องการล้างหรือไม่? แคชการติดตั้งหรือดาวน์โหลดล่วงหน้าที่ยังไม่เสร็จจะถูกลบไปด้วย",
+  SETTING_STAGING_CLEAN_EMPTY: "ไม่พบไฟล์ชั่วคราวตกค้าง",
+  SETTING_STAGING_CLEAN_SUCCESS: "ล้างไฟล์ชั่วคราวไปแล้วประมาณ {0}",
+  SETTING_STAGING_CLEAN_BUSY:
+    "โปรดรอให้การดาวน์โหลดหรือภารกิจของตัวเปิดเกมเสร็จสิ้นก่อนล้าง",
+  SETTING_STAGING_CLEAN_FAILED: "ล้างไม่สำเร็จ: {0}",
 };

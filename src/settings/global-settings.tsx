@@ -94,6 +94,10 @@ export class GlobalSettings extends SettingsController<GlobalLoadedSettings> {
           locale={this.locale}
           DownloadServerConfig={settings.downloadServer}
           GithubAcceleratedPrefixConfig={settings.githubAcceleratedPrefix}
+          gameDirectories={this.options.gameDirectories}
+          isBusy={() =>
+            this.options.actionDisabled() || this.options.launcherDataBusy()
+          }
         />
         <WineTab
           locale={this.locale}

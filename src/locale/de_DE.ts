@@ -535,4 +535,15 @@ export const de_DE: typeof zh_CN = {
     "{0} kopiert. Mit ⌘V einfügen, um sie zu teilen.",
   SETTING_COPY_LOGS_EMPTY: "Keine Protokolldateien gefunden.",
   SETTING_COPY_LOGS_FAILED: "Protokolle konnten nicht kopiert werden",
+  SETTING_STAGING_CLEAN_LABEL: "Download-Restdateien bereinigen",
+  SETTING_STAGING_CLEAN_DESC:
+    "Entfernt übrig gebliebene .tmp- und .ariatmp-Temp-Ordner in den Spielverzeichnissen (unterbrochene Installationen oder Vorab-Downloads). Spieldateien bleiben unangetastet; noch benötigte Vorab-Downloads müssen erneut geladen werden.",
+  SETTING_STAGING_CLEAN_BUTTON: "Prüfen und bereinigen",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "{1} Temp-Ordner mit insgesamt ca. {0} gefunden. Jetzt bereinigen? Unfertige Installations- oder Vorab-Download-Caches werden mitentfernt.",
+  SETTING_STAGING_CLEAN_EMPTY: "Keine Temp-Restdateien gefunden.",
+  SETTING_STAGING_CLEAN_SUCCESS: "Ca. {0} an Temp-Dateien bereinigt.",
+  SETTING_STAGING_CLEAN_BUSY:
+    "Bitte warten, bis Downloads oder Aufgaben abgeschlossen sind.",
+  SETTING_STAGING_CLEAN_FAILED: "Bereinigung fehlgeschlagen: {0}",
 };

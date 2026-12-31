@@ -524,4 +524,15 @@ export const ja_JP: typeof zh_CN = {
     "{0} をコピーしました。⌘V で貼り付けて共有できます。",
   SETTING_COPY_LOGS_EMPTY: "ログファイルが見つかりません。",
   SETTING_COPY_LOGS_FAILED: "ログのコピーに失敗しました",
+  SETTING_STAGING_CLEAN_LABEL: "ダウンロード残ファイルの整理",
+  SETTING_STAGING_CLEAN_DESC:
+    "各ゲームフォルダ内の .tmp / .ariatmp 一時フォルダ（中断されたインストールや事前ダウンロードの残り）を削除します。ゲーム本体ファイルには触れません。必要な事前ダウンロードは再ダウンロードが必要です。",
+  SETTING_STAGING_CLEAN_BUTTON: "スキャンして削除",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "{1} か所の一時フォルダ（合計約 {0}）が見つかりました。削除しますか？未完了のインストールや事前ダウンロードのキャッシュも削除されます。",
+  SETTING_STAGING_CLEAN_EMPTY: "削除できる一時残ファイルはありません。",
+  SETTING_STAGING_CLEAN_SUCCESS: "約 {0} の一時ファイルを削除しました。",
+  SETTING_STAGING_CLEAN_BUSY:
+    "ダウンロードまたはタスクの完了後に実行してください。",
+  SETTING_STAGING_CLEAN_FAILED: "削除に失敗しました：{0}",
 };

@@ -523,4 +523,14 @@ export const ko_KR: typeof zh_CN = {
     "{0}이(가) 복사되었습니다. ⌘V로 붙여넣어 공유하세요.",
   SETTING_COPY_LOGS_EMPTY: "로그 파일을 찾을 수 없습니다.",
   SETTING_COPY_LOGS_FAILED: "로그 복사 실패",
+  SETTING_STAGING_CLEAN_LABEL: "다운로드 잔여 파일 정리",
+  SETTING_STAGING_CLEAN_DESC:
+    "게임 폴더 내 .tmp, .ariatmp 임시 폴더(중단된 설치 또는 사전 다운로드 잔여물)를 삭제합니다. 게임 본체 파일은 건드리지 않으며, 필요한 사전 다운로드는 다시 받아야 합니다.",
+  SETTING_STAGING_CLEAN_BUTTON: "검사 및 정리",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "임시 폴더 {1}개(약 {0})를 찾았습니다. 정리하시겠습니까? 미완료 설치나 사전 다운로드 캐시가 함께 삭제됩니다.",
+  SETTING_STAGING_CLEAN_EMPTY: "정리할 임시 파일이 없습니다.",
+  SETTING_STAGING_CLEAN_SUCCESS: "약 {0}의 임시 파일을 정리했습니다.",
+  SETTING_STAGING_CLEAN_BUSY: "다운로드나 작업이 끝난 후 다시 시도하세요.",
+  SETTING_STAGING_CLEAN_FAILED: "정리 실패: {0}",
 };

@@ -525,4 +525,15 @@ export const vi_VN: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "Đã sao chép {0}. Nhấn ⌘V để dán và chia sẻ.",
   SETTING_COPY_LOGS_EMPTY: "Không tìm thấy tệp nhật ký.",
   SETTING_COPY_LOGS_FAILED: "Không thể sao chép nhật ký",
+  SETTING_STAGING_CLEAN_LABEL: "Dọn tệp tải còn sót",
+  SETTING_STAGING_CLEAN_DESC:
+    "Xóa các thư mục tạm .tmp và .ariatmp trong thư mục game (cài đặt hoặc tải trước bị gián đoạn). Không động vào tệp game chính; các bản tải trước chưa hoàn tất nếu còn cần sẽ phải tải lại.",
+  SETTING_STAGING_CLEAN_BUTTON: "Quét và dọn",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "Tìm thấy {1} thư mục tạm chiếm khoảng {0}. Dọn sạch chứ? Bộ nhớ đệm của phần cài đặt hoặc tải trước chưa xong cũng sẽ bị xóa.",
+  SETTING_STAGING_CLEAN_EMPTY: "Không tìm thấy tệp tạm nào để dọn.",
+  SETTING_STAGING_CLEAN_SUCCESS: "Đã dọn khoảng {0} tệp tạm.",
+  SETTING_STAGING_CLEAN_BUSY:
+    "Vui lòng đợi các tác vụ hoặc lượt tải đang chạy kết thúc rồi dọn.",
+  SETTING_STAGING_CLEAN_FAILED: "Dọn thất bại: {0}",
 };

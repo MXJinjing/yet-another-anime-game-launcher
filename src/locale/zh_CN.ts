@@ -507,4 +507,15 @@ export const zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "已复制 {0}。按 ⌘V 粘贴分享。",
   SETTING_COPY_LOGS_EMPTY: "未找到日志文件。",
   SETTING_COPY_LOGS_FAILED: "复制日志文件失败",
+  SETTING_STAGING_CLEAN_LABEL: "下载残留清理",
+  SETTING_STAGING_CLEAN_DESC:
+    "清理各游戏安装目录下的 .tmp、.ariatmp 暂存文件夹（中断的安装或预下载残留）。不会删除游戏本体文件；若残留的预下载仍需要，清理后需重新下载。",
+  SETTING_STAGING_CLEAN_BUTTON: "扫描并清理",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "发现 {1} 处暂存目录，共占用约 {0}。确认清理吗？其中的未完成安装或预下载缓存将一并删除。",
+  SETTING_STAGING_CLEAN_EMPTY: "没有找到可清理的暂存残留文件。",
+  SETTING_STAGING_CLEAN_SUCCESS: "清理完成，约释放 {0} 空间。",
+  SETTING_STAGING_CLEAN_BUSY:
+    "当前有下载或启动器任务正在进行，请完成后再清理。",
+  SETTING_STAGING_CLEAN_FAILED: "清理失败：{0}",
 };
