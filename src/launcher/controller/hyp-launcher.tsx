@@ -1637,11 +1637,17 @@ export async function createHypLauncher({
     async function applyLaunchPreset(game: HypGame) {
       try {
         const store = createConfigStore(game.storage);
-        await applyRecommendedGameSettings(store, game.clientId, game.config);
+        const selectedWine = await getSelectedInstalledWine(game);
+        await applyRecommendedGameSettings(
+          store,
+          game.clientId,
+          game.config,
+          selectedWine
+        );
         await applyRecommendedCrossarch(
           store,
           game.clientId,
-          await getSelectedInstalledWine(game),
+          selectedWine,
           game.config
         );
       } catch (error) {
