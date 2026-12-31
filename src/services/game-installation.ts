@@ -14,15 +14,25 @@ export interface GameInstallationDependencies {
   log?: (message: string) => Promise<unknown>;
 }
 
-function isForbiddenHomeDirectory(path: string, home: string): boolean {
+function isForbiddenInstallDirectory(path: string, home: string): boolean {
+  const normalizedPath = path.replace(/\/+$/, "");
+  if (
+    normalizedPath === "/Applications" ||
+    normalizedPath.startsWith("/Applications/")
+  ) {
+    return true;
+  }
+
   const normalizedHome = home.replace(/\/+$/, "");
-  if (!normalizedHome || !path.startsWith(normalizedHome + "/")) {
+  if (!normalizedHome || !normalizedPath.startsWith(normalizedHome + "/")) {
     return false;
   }
 
-  const relativePath = path.slice(normalizedHome.length + 1);
+  const relativePath = normalizedPath.slice(normalizedHome.length + 1);
   const firstSegment = relativePath.split("/")[0];
-  return ["Desktop", "Downloads", "Documents"].includes(firstSegment);
+  return ["Desktop", "Downloads", "Documents", "Applications"].includes(
+    firstSegment
+  );
 }
 
 function containsOnlyAsciiPathSegments(path: string): boolean {
@@ -39,7 +49,8 @@ function containsOnlyAsciiPathSegments(path: string): boolean {
 
 /**
  * Prompts until the user selects an absolute ASCII path outside the protected
- * home directories. Cancellation deliberately returns an empty string.
+ * home directories and /Applications. Cancellation deliberately returns an
+ * empty string.
  */
 export async function selectGameInstallationDirectory(
   locale: Locale,
@@ -61,7 +72,7 @@ export async function selectGameInstallationDirectory(
       await locale.alert("PATH_INVALID", "PLEASE_SELECT_A_DIR");
       continue;
     }
-    if (isForbiddenHomeDirectory(path, home)) {
+    if (isForbiddenInstallDirectory(path, home)) {
       await locale.alert("PATH_INVALID", "PATH_INVALID_FORBIDDEN_DIR");
       continue;
     }
