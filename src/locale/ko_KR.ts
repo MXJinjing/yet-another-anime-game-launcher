@@ -515,4 +515,12 @@ export const ko_KR: typeof zh_CN = {
     "지원되는 ARM64 Wine에서 Apple CrossArchitecture를 통해 x86_64 프로그램을 실행합니다(macOS 26.4 이상 필요, 기본적으로 꺼짐). 처음 활성화할 때 Apple 라이선스에 동의해야 합니다.",
   SETTING_CROSSARCH_WINE_HINT:
     "선택한 Wine은 CrossArch를 지원하지 않습니다. 활성화하려면 Wine 12.0-rc3 ARM64로 전환하세요.",
+  SETTING_COPY_LOGS: "로그 복사",
+  SETTING_COPY_LOGS_LAUNCHER: "런처",
+  SETTING_COPY_LOGS_GAME: "게임",
+  SETTING_COPY_LOGS_SUCCESS: "로그가 클립보드에 복사되었습니다",
+  SETTING_COPY_LOGS_SUCCESS_DESC:
+    "{0}이(가) 복사되었습니다. ⌘V로 붙여넣어 공유하세요.",
+  SETTING_COPY_LOGS_EMPTY: "로그 파일을 찾을 수 없습니다.",
+  SETTING_COPY_LOGS_FAILED: "로그 복사 실패",
 };

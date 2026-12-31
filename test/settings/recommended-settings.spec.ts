@@ -22,9 +22,54 @@ describe("recommended game settings", () => {
     }
   );
 
-  it("applies host blocking only to the supported channel", () => {
+  it("applies host blocking for hkrpg according to the target Wine", () => {
+    const wine12 = makeWine("wine-12-0-rc3-arm64-v0-8-0-alpha-1", true);
+    const crossover = makeWine("11.0-1-crossover-signed-experimental");
+    const otherArm64Wine = makeWine("wine-11-22-alpha-1-arm64");
+
+    expect(getRecommendedGameSettings("hkrpgos", wine12)).toEqual({
+      blockNet: false,
+    });
+    expect(getRecommendedGameSettings("hkrpgcn", crossover)).toEqual({
+      blockNet: true,
+    });
+    expect(getRecommendedGameSettings("hkrpgcn", otherArm64Wine)).toEqual({
+      blockNet: true,
+    });
+    // Without a selected distro, host blocking stays enabled conservatively.
     expect(getRecommendedGameSettings("hkrpgos")).toEqual({ blockNet: true });
     expect(getRecommendedGameSettings("bh3glb")).toEqual({});
+  });
+
+  it("updates hkrpg blockNet to match Wine 12 without redundant writes", async () => {
+    const wine12 = makeWine("wine-12-0-rc3-arm64-v0-8-0-alpha-1", true);
+    const crossover = makeWine("11.0-1-crossover-signed-experimental");
+    const values = new Map<string, string>([["config_block_net", "true"]]);
+    const storage: Storage = {
+      getKey: async key => values.get(key)!,
+      getKeyOrDefault: async (key, fallback) => values.get(key) ?? fallback,
+      setKey: vi.fn(async (key, value) => {
+        if (value === null) values.delete(key);
+        else values.set(key, value);
+      }),
+    };
+    const store = createConfigStore(storage);
+    const config: Partial<Config> = { blockNet: true };
+    const syncBlockNet = vi.fn();
+    bindRecommendedSetting(config, "blockNet", syncBlockNet);
+
+    await applyRecommendedGameSettings(store, "hkrpgcn", config, wine12);
+    await applyRecommendedGameSettings(store, "hkrpgcn", config, wine12);
+
+    expect(values.get("config_block_net")).toBe("false");
+    expect(config.blockNet).toBe(false);
+    expect(syncBlockNet).toHaveBeenLastCalledWith(false);
+    expect(storage.setKey).toHaveBeenCalledTimes(1);
+
+    await applyRecommendedGameSettings(store, "hkrpgcn", config, crossover);
+    expect(values.get("config_block_net")).toBe("true");
+    expect(config.blockNet).toBe(true);
+    expect(storage.setKey).toHaveBeenCalledTimes(2);
   });
 
   it("updates scoped persistence and open controls without redundant writes", async () => {

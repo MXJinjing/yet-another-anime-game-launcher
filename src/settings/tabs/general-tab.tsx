@@ -2,6 +2,7 @@ import { Divider } from "@hope-ui/solid";
 import { JSXElement } from "solid-js";
 import type { Locale } from "../../locale";
 import { AppearanceModeControl } from "../controls/general/appearance-mode";
+import { CopyLogsControl } from "../controls/general/copy-logs";
 import { SettingsTabPanel } from "./settings-tab-panel";
 
 export function GeneralTab(props: {
@@ -25,6 +26,8 @@ export function GeneralTab(props: {
         <props.LocaleConfig />
         <Divider />
         <props.LauncherDataConfig />
+        <Divider />
+        <CopyLogsControl locale={props.locale} />
         <Divider />
         <props.AutoUpdateConfig />
         <Divider />

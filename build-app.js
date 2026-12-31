@@ -337,7 +337,7 @@ PATH_LAUNCH="$(dirname "$CONTENTS_DIR")" exec "$SCRIPT_DIR/${appname}" --path="$
         { preserveTimestamps: true }
       );
     }
-    if (channel === "mhycn" || channel === "hk4ecn") {
+    if (channel === "mhycn" || channel === "hk4ecn" || channel === "hkrpgcn") {
       await execa("bash", [
         "scripts/stage-wish-history.sh",
         path.resolve(sidecarDst, ".."),

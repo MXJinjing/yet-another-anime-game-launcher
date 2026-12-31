@@ -526,4 +526,11 @@ export const es_ES: typeof zh_CN = {
     "Ejecuta programas x86_64 mediante CrossArchitecture de Apple en versiones ARM64 de Wine compatibles (requiere macOS 26.4 o posterior, desactivado de forma predeterminada). Debes aceptar la licencia de Apple al activarlo por primera vez.",
   SETTING_CROSSARCH_WINE_HINT:
     "El Wine seleccionado no es compatible con CrossArch; cambia a Wine 12.0-rc3 ARM64 para activarlo.",
+  SETTING_COPY_LOGS: "Copiar registros",
+  SETTING_COPY_LOGS_LAUNCHER: "Lanzador",
+  SETTING_COPY_LOGS_GAME: "Juego",
+  SETTING_COPY_LOGS_SUCCESS: "Registros copiados al portapapeles",
+  SETTING_COPY_LOGS_SUCCESS_DESC: "Se copió {0}. Pega con ⌘V para compartir.",
+  SETTING_COPY_LOGS_EMPTY: "No se encontraron archivos de registro.",
+  SETTING_COPY_LOGS_FAILED: "Error al copiar los registros",
 };
