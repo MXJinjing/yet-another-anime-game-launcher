@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getGameUserDataFolder } from "@src/clients/game-data-paths";
 import { readDirectory, resolveSidecarPath } from "@platform/neutralino";
@@ -5,6 +6,8 @@ import { exec2 } from "@runtime/command-runner";
 import {
   archiveFromHistoryReply,
   historyAccountLanguage,
+  historyOnlineStatusDetail,
+  historyReadFailureMessage,
   readGameHistory,
 } from "../../src/pull-analysis/history-local";
 import { exportUigf, parseUigf } from "../../src/pull-analysis/uigf";
@@ -199,5 +202,80 @@ it("streams complete progress events including collaboration pools", async () =>
   expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toHaveProperty(
     "reportProgress",
     true
+  );
+});
+
+it("explains online statuses and prioritizes them over generic states", () => {
+  expect(historyOnlineStatusDetail(undefined, true)).toBeUndefined();
+  for (const status of [
+    "no-link",
+    "expired",
+    "rate-limited",
+    "needs-attention",
+    "unavailable",
+    "incomplete",
+  ] as const) {
+    expect(historyOnlineStatusDetail(status, true)).toBeTruthy();
+    expect(historyOnlineStatusDetail(status, false)).toBeTruthy();
+  }
+  expect(
+    historyReadFailureMessage(
+      { state: "no-history", onlineStatus: "expired" },
+      "online",
+      true,
+      "hkrpg"
+    )
+  ).toBe("请在游戏内重新打开历史记录以更新临时授权。");
+});
+
+it("distinguishes unavailable reader, invalid reply, and empty cache states", () => {
+  const unavailable = historyReadFailureMessage(
+    { state: "unavailable" },
+    "cache",
+    true,
+    "hkrpg"
+  );
+  expect(unavailable).toContain("读取组件不可用");
+  expect(unavailable).not.toContain("本地游戏缓存");
+
+  expect(
+    historyReadFailureMessage({ state: "unavailable" }, "online", false, "hk4e")
+  ).toContain("reader component is unavailable");
+
+  expect(
+    historyReadFailureMessage({ state: "invalid" }, "cache", true, "hkrpg")
+  ).toContain("无法识别的数据");
+  expect(
+    historyReadFailureMessage({ state: "invalid" }, "online", false, "hk4e")
+  ).toContain("unreadable history data");
+
+  expect(
+    historyReadFailureMessage({ state: "no-history" }, "cache", true, "hkrpg")
+  ).toContain("本地缓存中还没有读到跃迁历史");
+  expect(
+    historyReadFailureMessage({ state: "no-history" }, "online", true, "hkrpg")
+  ).toContain("或改为只读本地缓存");
+  expect(
+    historyReadFailureMessage({ state: "no-history" }, "cache", false, "hk4e")
+  ).toContain("Wish History was found in local cache");
+  expect(
+    historyReadFailureMessage({ state: "no-history" }, "online", false, "hk4e")
+  ).toContain("or read the local cache instead");
+});
+
+it("stages the wish-history helper for standalone hkrpgcn packages and dev runs", () => {
+  const pkg = JSON.parse(
+    readFileSync(new URL("../../package.json", import.meta.url), "utf8")
+  ) as { scripts: Record<string, string> };
+  expect(pkg.scripts["start-hkrpgcn"]).toContain(
+    "bash scripts/stage-wish-history.sh dev/hkrpgcn"
+  );
+
+  const buildScript = readFileSync(
+    new URL("../../build-app.js", import.meta.url),
+    "utf8"
+  );
+  expect(buildScript).toMatch(
+    /channel === "mhycn"\s*\|\|\s*channel === "hk4ecn"\s*\|\|\s*channel === "hkrpgcn"/
   );
 });
