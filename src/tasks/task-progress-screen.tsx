@@ -4,6 +4,7 @@ import {
   isDownloadCancelledError,
   isDownloadFailedError,
 } from "../download/control";
+import { downloadFailureLocaleContent } from "../download/failure-message";
 import { openLogWindow } from "../logging/log-window-host";
 import { type Locale } from "@locale";
 import { log, logerror } from "../logging/logger";
@@ -130,11 +131,23 @@ export function createTaskProgressScreen({
             await onCancelled?.();
             return;
           }
-          if (
-            isTaskFailedError(error) ||
-            isDownloadFailedError(error) ||
-            isConnectionError(error)
-          ) {
+          if (isDownloadFailedError(error)) {
+            await logerror(
+              error instanceof Error ? error.message : String(error)
+            );
+            const { key: messageKey, args: messageArgs } =
+              downloadFailureLocaleContent(error);
+            await locale.alert(
+              "NOTIFICATION_TASK_FAILED_TITLE",
+              messageKey,
+              messageArgs,
+              "danger"
+            );
+            await onSettled?.();
+            await onFailed?.(error);
+            return;
+          }
+          if (isTaskFailedError(error) || isConnectionError(error)) {
             await logerror(
               error instanceof Error ? error.message : String(error)
             );

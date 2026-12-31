@@ -2,6 +2,7 @@ import {
   isDownloadCancelledError,
   isDownloadFailedError,
 } from "../download/control";
+import { downloadFailureLocaleContent } from "../download/failure-message";
 import {
   beginDownloadTask,
   endDownloadTask,
@@ -244,7 +245,14 @@ export function createTaskRunner({
         if (taskName) notifier.taskCancelled(locale, taskName);
       } else if (isDownloadFailedError(error)) {
         await logerror(error instanceof Error ? error.message : String(error));
-        notifier.taskFailed(locale, taskName, undefined, key);
+        const { key: messageKey, args: messageArgs } =
+          downloadFailureLocaleContent(error);
+        notifier.taskFailed(
+          locale,
+          taskName,
+          new Error(locale.format(messageKey, messageArgs)),
+          key
+        );
       } else if (isTaskFailedError(error)) {
         await logerror(error instanceof Error ? error.message : String(error));
         notifier.taskFailed(locale, taskName, error, key);

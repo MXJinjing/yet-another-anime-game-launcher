@@ -523,4 +523,10 @@ export const ko_KR: typeof zh_CN = {
     "{0}이(가) 복사되었습니다. ⌘V로 붙여넣어 공유하세요.",
   SETTING_COPY_LOGS_EMPTY: "로그 파일을 찾을 수 없습니다.",
   SETTING_COPY_LOGS_FAILED: "로그 복사 실패",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "다운로드에 실패했습니다(HTTP {0}). 네트워크 또는 GitHub 연결 문제일 수 있습니다. 잠시 후 다시 시도하거나 다운로드 설정에서 GitHub 가속을 켜거나 변경하세요.",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "다운로드에 실패했습니다(오류 코드 {0}). 네트워크 연결 또는 GitHub 가속 설정을 확인한 후 다시 시도하세요.",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "다운로드에 실패했습니다. 네트워크 연결을 확인하거나 다운로드 설정에서 GitHub 가속을 켜거나 변경해 보세요.",
 };

@@ -535,4 +535,10 @@ export const de_DE: typeof zh_CN = {
     "{0} kopiert. Mit ⌘V einfügen, um sie zu teilen.",
   SETTING_COPY_LOGS_EMPTY: "Keine Protokolldateien gefunden.",
   SETTING_COPY_LOGS_FAILED: "Protokolle konnten nicht kopiert werden",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "Download fehlgeschlagen (HTTP {0}). Meist liegt ein Netzwerk- oder GitHub-Verbindungsproblem vor. Später erneut versuchen oder die GitHub-Beschleunigung in den Download-Einstellungen aktivieren/wechseln.",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "Download fehlgeschlagen (Fehlercode {0}). Netzwerkverbindung oder GitHub-Beschleunigungseinstellungen prüfen und erneut versuchen.",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "Download fehlgeschlagen. Netzwerkverbindung prüfen oder die GitHub-Beschleunigung in den Download-Einstellungen aktivieren/wechseln.",
 };

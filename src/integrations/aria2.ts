@@ -4,6 +4,7 @@ import {
   DownloadCancelledError,
   DownloadFailedError,
   endControlledDownload,
+  isDownloadFailedError,
   updateControlledDownload,
 } from "../download/control";
 import {
@@ -29,14 +30,23 @@ import { getKeyOrDefault } from "../runtime/storage";
 import { sha256_16 } from "../runtime/binary";
 import { timeout, wait } from "../runtime/async";
 import { basename } from "path-browserify";
-import { fileOrDirExists } from "@platform/neutralino";
+import { fileOrDirExists, removeFileIfExists } from "@platform/neutralino";
 import { getDownloadProxy } from "../download/proxy";
-import { applyGithubPrefix } from "./github";
+import { applyGithubPrefix, githubDirectFallbackUrl } from "./github";
 
 type Aria2ErrorStatus = {
   errorCode?: number;
   errorMessage?: string;
 };
+
+function statusErrorDetails(error: unknown): Aria2ErrorStatus {
+  const message = error instanceof Error ? error.message : String(error);
+  const codeMatch = /\bcode\s+(\d+)\b/.exec(message);
+  return {
+    errorCode: codeMatch ? Number(codeMatch[1]) : undefined,
+    errorMessage: message,
+  };
+}
 
 export type Aria2Endpoint = {
   host: string;
@@ -449,43 +459,88 @@ export async function createAria2({
       options.downloadKey
     );
     try {
-      for await (const status of doStreaming(
-        gid,
-        () => cancelled,
-        options.downloadKey
-      )) {
-        const total = Number(status.totalLength);
-        const progress =
-          total > 0
-            ? Math.min(
-                100,
-                Math.max(0, (Number(status.completedLength) / total) * 100)
-              )
-            : 0;
-        updateStream(streamId, {
-          progress,
-          speed: Number(status.downloadSpeed),
-          downloaded: Number(status.completedLength),
-          total,
-          canPause: true,
-          canResume: true,
-          canCancel: true,
-        });
-        const now = Date.now();
-        if (now >= nextProgressLogAt) {
+      let activeRequestUri = requestUri;
+      let triedDirectFallback = false;
+      while (true) {
+        try {
+          for await (const status of doStreaming(
+            gid,
+            () => cancelled,
+            options.downloadKey
+          )) {
+            const total = Number(status.totalLength);
+            const progress =
+              total > 0
+                ? Math.min(
+                    100,
+                    Math.max(0, (Number(status.completedLength) / total) * 100)
+                  )
+                : 0;
+            updateStream(streamId, {
+              progress,
+              speed: Number(status.downloadSpeed),
+              downloaded: Number(status.completedLength),
+              total,
+              canPause: true,
+              canResume: true,
+              canCancel: true,
+            });
+            const now = Date.now();
+            if (now >= nextProgressLogAt) {
+              await log(
+                [
+                  `下载进度：${basename(options.absDst)}`,
+                  `${humanFileSize(
+                    Number(status.completedLength)
+                  )}/${humanFileSize(Number(status.totalLength))}`,
+                  downloadPercent(status.completedLength, status.totalLength),
+                  `当前速度：${formatDownloadSpeed(
+                    Number(status.downloadSpeed)
+                  )}`,
+                ].join("，")
+              );
+              nextProgressLogAt = now + 5000;
+            }
+            yield status;
+          }
+          break;
+        } catch (error) {
+          const fallbackUri =
+            !cancelled && !triedDirectFallback && isDownloadFailedError(error)
+              ? githubDirectFallbackUrl(options.uri, activeRequestUri)
+              : undefined;
+          if (!fallbackUri) throw error;
+          triedDirectFallback = true;
           await log(
-            [
-              `下载进度：${basename(options.absDst)}`,
-              `${humanFileSize(Number(status.completedLength))}/${humanFileSize(
-                Number(status.totalLength)
-              )}`,
-              downloadPercent(status.completedLength, status.totalLength),
-              `当前速度：${formatDownloadSpeed(Number(status.downloadSpeed))}`,
-            ].join("，")
+            `加速线路下载失败，自动切换直连重试：${fallbackUri}（${formatAria2DownloadError(
+              statusErrorDetails(error)
+            )}）`
           );
-          nextProgressLogAt = now + 5000;
+          try {
+            await rpc.removeDownloadResult(gid);
+          } catch (cleanupError) {
+            await log(`清理失败的下载任务状态失败：${String(cleanupError)}`);
+          }
+          await removeFileIfExists(options.absDst);
+          await removeFileIfExists(`${options.absDst}.aria2`);
+          await withRpcRecovery(() =>
+            rpc.addUri(fallbackUri, {
+              gid,
+              "max-connection-per-server": 16,
+              out: options.absDst,
+              continue: false,
+              ...(options.checksum ? { checksum: options.checksum } : {}),
+              "allow-overwrite": true,
+              ...downloadOptions,
+            })
+          );
+          updateStream(streamId, {
+            progress: 0,
+            speed: 0,
+            downloaded: 0,
+          });
+          activeRequestUri = fallbackUri;
         }
-        yield status;
       }
     } finally {
       unregisterStream(streamId);

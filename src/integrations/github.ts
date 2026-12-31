@@ -125,6 +125,24 @@ export function applyGithubPrefix(url: string): string {
   return `${prefix}${url}`;
 }
 
+/**
+ * Returns the direct GitHub URL to retry with after an accelerated download
+ * fails. Only applies when the failed request used the configured prefix for a
+ * GitHub URL; requests made directly (acceleration off) never silently switch
+ * to a third-party proxy.
+ */
+export function githubDirectFallbackUrl(
+  originalUrl: string,
+  failedRequestUrl: string
+): string | undefined {
+  if (!isGithubUrl(originalUrl)) return undefined;
+  const accelerated = applyGithubPrefix(originalUrl);
+  if (accelerated === originalUrl || failedRequestUrl !== accelerated) {
+    return undefined;
+  }
+  return originalUrl;
+}
+
 async function checkGithubEndpoint(prefix: string): Promise<void> {
   const response = await Promise.race([
     fetch(`${prefix}${GITHUB_API_URL}`),

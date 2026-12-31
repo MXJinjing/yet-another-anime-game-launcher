@@ -507,4 +507,10 @@ export const zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "已复制 {0}。按 ⌘V 粘贴分享。",
   SETTING_COPY_LOGS_EMPTY: "未找到日志文件。",
   SETTING_COPY_LOGS_FAILED: "复制日志文件失败",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "下载失败（HTTP {0}）。通常是网络或 GitHub 连接异常，请稍后重试，或在「下载」设置中开启/更换 GitHub 加速。",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "下载失败（错误码 {0}）。请检查网络连接或 GitHub 加速设置后重试。",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "下载失败。请检查网络连接，或在「下载」设置中尝试开启/更换 GitHub 加速。",
 };
