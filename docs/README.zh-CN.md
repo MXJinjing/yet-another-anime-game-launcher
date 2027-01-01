@@ -24,6 +24,21 @@
 
 OS 为国际服，CN 为中国服。PP 提供独立版和合并版。发行包可用性、游戏版本兼容性及 macOS 要求请查看[最新发行说明](https://github.com/MXJinjing/yet-another-anime-game-launcher/releases/latest)。
 
+## 发行包说明
+
+| 渠道代号 | 包类型 | 包含的客户端 |
+| --- | --- | --- |
+| `mhycn` | 国服多版本 | GI（CN）、HSR（CN）、ZZZ（CN）、PP（CN，alpha） |
+| `mhyos` | 国际版多版本 | GI（OS）、HSR（OS）、ZZZ（OS）、BH3（OS）、PP（OS，alpha） |
+| `all` | 全版本 | GI、HSR、ZZZ（均含 CN 和 OS）以及 BH3（OS），不含 PP |
+| `hk4eos` / `hk4ecn` | 单版本 | GI OS / GI CN |
+| `hkrpgos` / `hkrpgcn` | 单版本 | HSR OS / HSR CN |
+| `napos` / `napcn` | 单版本 | ZZZ OS / ZZZ CN |
+| `bh3glb` | 单版本 | BH3 OS |
+| `hygos` / `hygcn` | 单版本 | PP OS / PP CN（alpha） |
+
+每个渠道均提供 `arm64`、`x64`、`universal` 三种架构，且同时提供 DMG 安装镜像和 `.app` 压缩包。Apple Silicon Mac 优先选择 `arm64`。推荐 macOS 26.4 及以上版本；部分运行时和实验性功能（如 CrossArch）对 macOS 版本有特定要求。
+
 ## 功能
 
 ### 启动器功能
@@ -31,9 +46,12 @@ OS 为国际服，CN 为中国服。PP 提供独立版和合并版。发行包�
 - 安装、更新、修复、预下载游戏文件，并检查文件完整性。
 - 对支持的客户端，可选择完整或基础安装模式及可选语音包。
 - 支持的客户端使用 Sophon，其他客户端使用 Aria2；下载任务和详细进度都可在启动器中查看。
-- 管理 Wine 发行版，以及每个游戏的图形、控制器和启动行为设置。
-- 根据所选游戏和 Wine 运行时，配置受支持的 DXMT、D3DMetal、MetalFX 等图形选项。
-- 提供多语言界面、启动器自动更新和应用内版本说明。
+- 管理 Wine 发行版，以及每个游戏的图形、控制器和启动行为设置；支持 Wine 11.22、Wine 12 ARM64 等运行时。
+- 按 Mac 架构和 macOS 版本匹配推荐 Wine 与启动设置（例如新版 macOS 推荐 Wine 12、HSR 在 Wine 12 下推荐 `block_net=false`；低于 26.4 的系统仍沿用兼容推荐），可一键应用。
+- 在 Apple Silicon + macOS 26.4 及以上系统且使用支持的 ARM64 Wine 时，可按游戏独立开启实验性 CrossArch（首次开启需同意 Apple 许可）。
+- 根据所选游戏和 Wine 运行时，配置受支持的 DXMT（使用官方下载源，提供刷新率开关并正确传递 Wine 同步参数）、D3DMetal、MetalFX 等图形选项。
+- 提供全局控制选项，包括映射左 CMD 键为 CTRL 键、游戏手柄修复，以及内置麦克风使用权限说明（供调用麦克风的游戏使用）。
+- 提供多语言界面、浅色/深色/跟随系统外观模式、启动器自动更新和应用内版本说明。
 
 ### Yaaglm 自有功能
 
@@ -41,6 +59,18 @@ OS 为国际服，CN 为中国服。PP 提供独立版和合并版。发行包�
 - 独立的实时日志窗口可按标签页查看启动器和游戏日志、打开指定日志文件并复制日志内容。
 - 游戏库可显示每个游戏的美术图，也支持视频背景。
 - Hosts Helper 可在 macOS 授权后管理启动器使用的 hosts 规则。
+
+### 抽卡、练度与实用工具
+
+抽卡分析与角色练度入口目前显示在国服独立版（`hk4ecn`、`hkrpgcn`、`napcn`）和国服多版本（`mhycn`）中。
+
+- 抽卡分析支持 `hk4e` 和 `hkrpg` 读取本地抽卡/跃迁历史、查看分池统计与记录；正确适配联动池和扩充后的常驻池（常驻角色不再误判为歪卡），保留历史中的未知道具，导入记录前确认合并；`hkrpgcn` 独立版已内置历史读取组件。
+- 卡池倒计时自动刷新，使用官方图鉴/Wiki 图标与头像镜像回退；`hk4e` 新角色的元素显示会随角色图鉴刷新自动更新。
+- 角色练度支持 `hk4e`、`hkrpg`、`nap`（支持 8 位 ZZZ UID），提供练度评分、装备图标和快照历史/对比（需同意使用第三方练度数据源）；`hk4e` 额外提供单技能伤害估算和新角色技能模板自动识别。
+- 下载与报错体验更好：Sophon 语音包按语言分组并显示可读的报错原因；GitHub 镜像加速下载失败时自动回退直连重试一次（含启动器自更新），失败弹窗显示 HTTP 状态码或错误码。
+- 下载与启动更顺畅：Aria2 下载速度图表、Sophon 预下载进度展示，以及启动任务并行化。
+- 从启动菜单直接打开游戏截图文件夹（支持 `hk4e`、`hkrpg`、`nap`），在设置中一键复制启动器或游戏日志，自动日志轮转并清理旧游戏日志。
+- 游戏下载目录禁止选到 `/Applications` 或 `~/Applications` 根目录，避免污染系统应用目录。
 
 具体功能会因游戏、区域和 Wine 运行时而异。当前客户端不支持或不兼容的选项可能会隐藏或禁用。
 
@@ -60,7 +90,7 @@ Yaaglm 面向 macOS。Linux 用户可查看 [Anime Games Launcher](https://githu
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/MXJinjing/yet-another-anime-game-launcher/releases/latest)，下载适合目标游戏渠道和 Mac 架构的发行包。
+1. 前往 [Releases](https://github.com/MXJinjing/yet-another-anime-game-launcher/releases/latest)，参考[发行包说明](#发行包说明)选择适合的渠道和 Mac 架构版本。
 2. 打开 DMG，将应用移到 <code>/Applications</code>，并从该目录启动；不要直接从 Downloads 运行。
 3. 将游戏文件放在用户目录下可写入的位置，例如 <code>~/Games</code>，不要放入 <code>/Applications</code>。
 4. 首次启动时按提示安装或选择 Wine 环境并准备游戏文件。
