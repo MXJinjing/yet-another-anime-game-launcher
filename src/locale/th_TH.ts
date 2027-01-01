@@ -513,6 +513,7 @@ export const th_TH: typeof zh_CN = {
   SETTING_COPY_LOGS: "คัดลอกบันทึก",
   SETTING_COPY_LOGS_LAUNCHER: "ตัวเปิด",
   SETTING_COPY_LOGS_GAME: "เกม",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "คัดลอกไฟล์บันทึกไปยังคลิปบอร์ดแล้ว",
   SETTING_COPY_LOGS_SUCCESS_DESC: "คัดลอก {0} แล้ว กด ⌘V เพื่อวางและแชร์",
   SETTING_COPY_LOGS_EMPTY: "ไม่พบไฟล์บันทึก",

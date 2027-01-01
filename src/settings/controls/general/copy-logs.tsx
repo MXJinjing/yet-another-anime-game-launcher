@@ -79,7 +79,7 @@ export function CopyLogsControl(props: {
               disabled={working()}
               onClick={() => run("sandbox")}
             >
-              {locale.currentLanguage.startsWith("zh") ? "千星沙箱" : "Sandbox"}
+              {locale.get("SETTING_COPY_LOGS_SANDBOX")}
             </Button>
           </Show>
         </Show>

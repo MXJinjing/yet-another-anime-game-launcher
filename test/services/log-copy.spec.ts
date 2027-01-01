@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   copyFilesToClipboard,
   copyLogsToClipboard,
-  findLatestGameLogName,
   SANDBOX_LOG_COPY_MAX_FILES,
 } from "@services/log-copy";
 import { zh_CN } from "../../src/locale/zh_CN";
@@ -18,32 +17,6 @@ import { vi_VN } from "../../src/locale/vi_VN";
 
 const resolvePath = (rel: string) =>
   "/app/" + rel.replace(/^\.\//, "").replace(/\/+/g, "/");
-
-describe("findLatestGameLogName", () => {
-  it("prefers numbered game logs sorted by numeric value, ignoring directories", () => {
-    expect(
-      findLatestGameLogName([
-        { entry: "game_9.log", type: "FILE" },
-        { entry: "game_12.log", type: "FILE" },
-        { entry: "game_15.log", type: "DIRECTORY" },
-        { entry: "notes.txt", type: "FILE" },
-      ])
-    ).toBe("game_12.log");
-  });
-
-  it("falls back to the last .log file and returns undefined when empty", () => {
-    expect(
-      findLatestGameLogName([
-        { entry: "game_alpha.log", type: "FILE" },
-        { entry: "launch.log", type: "FILE" },
-      ])
-    ).toBe("launch.log");
-    expect(
-      findLatestGameLogName([{ entry: "readme.txt", type: "FILE" }])
-    ).toBeUndefined();
-    expect(findLatestGameLogName([])).toBeUndefined();
-  });
-});
 
 describe("copyFilesToClipboard", () => {
   it("rejects an empty path list", async () => {
@@ -103,39 +76,31 @@ describe("copyLogsToClipboard", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("copies the latest game log from logs directory", async () => {
+  it("never falls back to shared logs directory when no game log is recorded", async () => {
     run.mockClear();
     const readDir = vi.fn(async () => [
       { entry: "game_100.log", type: "FILE" },
       { entry: "game_200.log", type: "FILE" },
     ]);
-    await expect(
-      copyLogsToClipboard("game", { readDir, resolvePath, run })
-    ).resolves.toEqual({
-      status: "copied",
-      fileNames: ["game_200.log"],
-    });
-    expect(run.mock.calls[0][0].slice(5)).toEqual(["/app/logs/game_200.log"]);
-  });
-
-  it("returns empty when game log directory is missing or has no logs", async () => {
-    run.mockClear();
+    // No storage passed at all, or storage has no record yet (fresh upgrade).
     await expect(
       copyLogsToClipboard("game", {
-        readDir: async () => {
-          throw new Error("ENOENT");
-        },
+        readDir,
+        fileExists: async () => true,
         resolvePath,
         run,
       })
     ).resolves.toEqual({ status: "empty", fileNames: [] });
     await expect(
       copyLogsToClipboard("game", {
-        readDir: async () => [],
+        gameLogStorage: { getKey: async () => "" },
+        readDir,
+        fileExists: async () => true,
         resolvePath,
         run,
       })
     ).resolves.toEqual({ status: "empty", fileNames: [] });
+    expect(readDir).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -171,37 +136,51 @@ describe("copyLogsToClipboard", () => {
     expect(run.mock.calls[0][0].slice(5)).toEqual(["/app/logs/game_123.log"]);
   });
 
-  it("rejects out-of-directory pointers and falls back to latest log", async () => {
-    run.mockClear();
-    const gameLogStorage = {
-      getKey: vi.fn(async () => "/etc/game_1.log"),
-    };
-    await expect(
-      copyLogsToClipboard("game", {
-        gameLogStorage,
-        fileExists: async () => true,
-        readDir: async () => [{ entry: "game_50.log", type: "FILE" }],
-        resolvePath,
-        run,
-      })
-    ).resolves.toEqual({ status: "copied", fileNames: ["game_50.log"] });
-    expect(run.mock.calls[0][0].slice(5)).toEqual(["/app/logs/game_50.log"]);
-  });
-
-  it("falls back to latest log when recorded file no longer exists", async () => {
-    run.mockClear();
-    const gameLogStorage = {
-      getKey: vi.fn(async () => "/app/logs/game_1.log"),
-    };
-    await expect(
-      copyLogsToClipboard("game", {
-        gameLogStorage,
-        fileExists: async () => false,
-        readDir: async () => [{ entry: "game_88.log", type: "FILE" }],
-        resolvePath,
-        run,
-      })
-    ).resolves.toEqual({ status: "copied", fileNames: ["game_88.log"] });
+  it("returns empty instead of another game's log when recorded file is missing or invalid", async () => {
+    const readDir = vi.fn(async () => [{ entry: "game_50.log", type: "FILE" }]);
+    const cases: Array<{
+      storage: { getKey: () => Promise<string> };
+      exists: (p: string) => Promise<boolean>;
+    }> = [
+      // Recorded file was already cleaned up.
+      {
+        storage: { getKey: async () => "/app/logs/game_1.log" },
+        exists: async () => false,
+      },
+      // Recorded path escapes the logs directory.
+      {
+        storage: { getKey: async () => "/etc/game_1.log" },
+        exists: async () => true,
+      },
+      // Recorded file is not a game_*.log file.
+      {
+        storage: { getKey: async () => "/app/logs/yaaglm.log" },
+        exists: async () => true,
+      },
+      // Storage read throws.
+      {
+        storage: {
+          getKey: async () => {
+            throw new Error("ENOENT");
+          },
+        },
+        exists: async () => true,
+      },
+    ];
+    for (const item of cases) {
+      run.mockClear();
+      await expect(
+        copyLogsToClipboard("game", {
+          gameLogStorage: item.storage,
+          fileExists: item.exists,
+          readDir,
+          resolvePath,
+          run,
+        })
+      ).resolves.toEqual({ status: "empty", fileNames: [] });
+      expect(run).not.toHaveBeenCalled();
+    }
+    expect(readDir).not.toHaveBeenCalled();
   });
 
   it("copies sandbox Log files with relative display names and priority order", async () => {
@@ -280,6 +259,7 @@ describe("copy logs locale strings", () => {
     "SETTING_COPY_LOGS",
     "SETTING_COPY_LOGS_LAUNCHER",
     "SETTING_COPY_LOGS_GAME",
+    "SETTING_COPY_LOGS_SANDBOX",
     "SETTING_COPY_LOGS_SUCCESS",
     "SETTING_COPY_LOGS_SUCCESS_DESC",
     "SETTING_COPY_LOGS_EMPTY",
@@ -303,5 +283,7 @@ describe("copy logs locale strings", () => {
         expect(locale[key].length).toBeGreaterThan(0);
       }
     }
+    expect(zh_CN.SETTING_COPY_LOGS_SANDBOX).toBe("千星沙箱");
+    expect(en.SETTING_COPY_LOGS_SANDBOX).toBe("Miliastra Sandbox");
   });
 });

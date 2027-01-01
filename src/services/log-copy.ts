@@ -31,7 +31,6 @@ export interface CopyLogsResult {
   fileNames: string[];
 }
 
-const NUMBERED_GAME_LOG = /^game_(\d+)\.log$/;
 const ANY_GAME_LOG = /^game_.+\.log$/;
 
 export const SANDBOX_LOG_COPY_MAX_FILES = 16;
@@ -42,63 +41,31 @@ const COPY_FILES_SCRIPT =
   'ObjC.import("AppKit"); function run(argv) { const pb = $.NSPasteboard.generalPasteboard; pb.clearContents; const urls = $.NSMutableArray.alloc.init; for (const p of argv) { urls.addObject($.NSURL.fileURLWithPath($(p))); } if (pb.writeObjects(urls) === false) { throw new Error("Failed to write files to pasteboard"); } pb.setPropertyListForType(argv, $.NSFilenamesPboardType); }';
 
 /**
- * Picks the most recent numbered game log (`game_<n>.log`), falling back to
- * the lexicographically last `.log` file in `logs/`.
+ * Resolves only the log recorded by this game's own launcher storage. The
+ * shared logs/ directory also holds other games' files, so never fall back to
+ * picking the newest file from it.
  */
-export function findLatestGameLogName(
-  entries: readonly LogDirectoryEntry[]
-): string | undefined {
-  const files = entries.filter(
-    entry => entry.type === "FILE" && entry.entry.endsWith(".log")
-  );
-  const numbered = files
-    .map(entry => ({
-      name: entry.entry,
-      match: NUMBERED_GAME_LOG.exec(entry.entry),
-    }))
-    .filter(
-      (item): item is { name: string; match: RegExpExecArray } =>
-        item.match !== null
-    )
-    .sort((left, right) => Number(right.match[1]) - Number(left.match[1]));
-  return (
-    numbered[0]?.name ??
-    files
-      .map(entry => entry.entry)
-      .sort()
-      .reverse()[0]
-  );
-}
-
 async function findGameLogPath(
   logsDir: string,
   fileExists: (path: string) => Promise<boolean>,
-  readDir: (path: string) => Promise<LogDirectoryEntry[]>,
   storage: Pick<Storage, "getKey"> | undefined
 ): Promise<string | undefined> {
-  if (storage) {
-    try {
-      const recorded = (await storage.getKey(LAST_GAME_LOG_STORAGE_KEY)).trim();
-      // Only trust game_*.log files directly inside this logs/ directory.
-      if (
-        recorded &&
-        ANY_GAME_LOG.test(basename(recorded)) &&
-        dirname(recorded) === logsDir &&
-        (await fileExists(recorded))
-      ) {
-        return recorded;
-      }
-    } catch {
-      // Fall back to latest overall log below.
-    }
-  }
-  let latest: string | undefined;
+  if (!storage) return undefined;
   try {
-    latest = findLatestGameLogName(await readDir(logsDir));
+    const recorded = (await storage.getKey(LAST_GAME_LOG_STORAGE_KEY)).trim();
+    // Only trust game_*.log files directly inside this logs/ directory.
+    if (
+      recorded &&
+      ANY_GAME_LOG.test(basename(recorded)) &&
+      dirname(recorded) === logsDir &&
+      (await fileExists(recorded))
+    ) {
+      return recorded;
+    }
   } catch {
-    latest = undefined;
+    // Storage read failed; report no log rather than another game's log.
   }
-  return latest ? join(logsDir, latest) : undefined;
+  return undefined;
 }
 
 function isSandboxLogFileName(name: string): boolean {
@@ -201,7 +168,6 @@ export async function copyLogsToClipboard(
     const found = await findGameLogPath(
       logsDir,
       fileExists,
-      readDir,
       dependencies.gameLogStorage
     );
     if (found) paths.push(found);

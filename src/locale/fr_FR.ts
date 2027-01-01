@@ -536,6 +536,7 @@ export const fr_FR: typeof zh_CN = {
   SETTING_COPY_LOGS: "Copier les journaux",
   SETTING_COPY_LOGS_LAUNCHER: "Lanceur",
   SETTING_COPY_LOGS_GAME: "Jeu",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "Journaux copiés dans le presse-papiers",
   SETTING_COPY_LOGS_SUCCESS_DESC: "{0} copié. Collez avec ⌘V pour partager.",
   SETTING_COPY_LOGS_EMPTY: "Aucun fichier journal trouvé.",

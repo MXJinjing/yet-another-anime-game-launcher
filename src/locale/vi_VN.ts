@@ -521,6 +521,7 @@ export const vi_VN: typeof zh_CN = {
   SETTING_COPY_LOGS: "Sao chép nhật ký",
   SETTING_COPY_LOGS_LAUNCHER: "Launcher",
   SETTING_COPY_LOGS_GAME: "Game",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "Đã sao chép nhật ký vào bảng nhớ tạm",
   SETTING_COPY_LOGS_SUCCESS_DESC: "Đã sao chép {0}. Nhấn ⌘V để dán và chia sẻ.",
   SETTING_COPY_LOGS_EMPTY: "Không tìm thấy tệp nhật ký.",

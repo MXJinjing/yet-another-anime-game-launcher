@@ -503,6 +503,7 @@ export const zh_CN = {
   SETTING_COPY_LOGS: "复制日志",
   SETTING_COPY_LOGS_LAUNCHER: "启动器",
   SETTING_COPY_LOGS_GAME: "游戏",
+  SETTING_COPY_LOGS_SANDBOX: "千星沙箱",
   SETTING_COPY_LOGS_SUCCESS: "已将日志文件复制到剪贴板",
   SETTING_COPY_LOGS_SUCCESS_DESC: "已复制 {0}。按 ⌘V 粘贴分享。",
   SETTING_COPY_LOGS_EMPTY: "未找到日志文件。",

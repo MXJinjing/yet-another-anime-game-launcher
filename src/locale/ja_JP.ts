@@ -519,6 +519,7 @@ export const ja_JP: typeof zh_CN = {
   SETTING_COPY_LOGS: "ログをコピー",
   SETTING_COPY_LOGS_LAUNCHER: "ランチャー",
   SETTING_COPY_LOGS_GAME: "ゲーム",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "ログをクリップボードにコピーしました",
   SETTING_COPY_LOGS_SUCCESS_DESC:
     "{0} をコピーしました。⌘V で貼り付けて共有できます。",
