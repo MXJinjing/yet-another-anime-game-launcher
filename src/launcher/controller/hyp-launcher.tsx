@@ -15,7 +15,13 @@ import {
   isSandboxClientId,
   sandboxRegionForClientId,
 } from "../../clients/mhy/sandbox/sandbox-package";
-import { programUpdateSandbox } from "../../clients/mhy/sandbox/program-update-sandbox";
+import {
+  detectLocalSandbox,
+  fetchOfficialSandboxPackage,
+  isSandboxEditorRunning,
+  programUpdateSandbox,
+  shouldAutoUpdateSandbox,
+} from "../../clients/mhy/sandbox/program-update-sandbox";
 import {
   createGlobalSettings,
   GAME_SETTINGS_WINE_TAB,
@@ -1597,9 +1603,7 @@ export async function createHypLauncher({
       return Boolean(game.client.installDir());
     }
 
-    function startUpdateSandbox(game: HypGame) {
-      if (!sandboxMenuSupported(game)) return;
-      if (actionDisabled() || taskQueue.getState(game.id).busy()) return;
+    function enqueueSandboxUpdateTask(game: HypGame, auto: boolean) {
       const region = sandboxRegionForClientId(game.clientId);
       const gameDir = game.client.installDir();
       if (!region || !gameDir) return;
@@ -1608,6 +1612,10 @@ export async function createHypLauncher({
         key: game.id,
         name: "UPDATING",
         suppressCompletionNotification: true,
+        downloadTask: {
+          title: zh ? "千星沙箱" : "Miliastra Sandbox",
+          key: game.namespace,
+        },
         fn: async function* () {
           const result = yield* programUpdateSandbox({
             aria2,
@@ -1617,20 +1625,76 @@ export async function createHypLauncher({
             gameExecutable: game.client.gameExecutable?.(),
             downloadKey: game.namespace,
           });
-          notificationService.show({
-            status: "success",
-            title: "千星沙箱",
-            description: result.updated
-              ? zh
-                ? `千星沙箱已安装/更新到版本 ${result.version}`
-                : `Sandbox installed/updated to ${result.version}`
-              : zh
-              ? `千星沙箱已是最新版本（${result.version}）`
-              : `Sandbox is already up to date (${result.version})`,
-          });
+          if (result.updated || !auto) {
+            notificationService.show({
+              status: "success",
+              title: "千星沙箱",
+              description: result.updated
+                ? auto
+                  ? zh
+                    ? `已自动更新千星沙箱到版本 ${result.version}`
+                    : `Sandbox automatically updated to ${result.version}`
+                  : zh
+                  ? `千星沙箱已安装/更新到版本 ${result.version}`
+                  : `Sandbox installed/updated to ${result.version}`
+                : zh
+                ? `千星沙箱已是最新版本（${result.version}）`
+                : `Sandbox is already up to date (${result.version})`,
+            });
+          }
         },
       });
     }
+
+    function startUpdateSandbox(game: HypGame) {
+      if (!sandboxMenuSupported(game)) return;
+      if (actionDisabled() || taskQueue.getState(game.id).busy()) return;
+      enqueueSandboxUpdateTask(game, false);
+    }
+
+    // Check sandbox updates once per launcher startup for already-installed
+    // sandboxes. Version checks run outside the task queue and stay silent when
+    // up to date or unreachable; only an actual update runs as a task.
+    const startupSandboxCheckedIds = new Set<string>();
+    createEffect(() => {
+      if (taskQueue.getState(GLOBAL_TASK_KEY).busy()) return;
+      for (const game of games) {
+        if (startupSandboxCheckedIds.has(game.id)) continue;
+        if (!sandboxMenuSupported(game)) continue;
+        if (gameRunningByKey()[game.id]) continue;
+        if (taskQueue.getState(game.id).busy()) continue;
+
+        const region = sandboxRegionForClientId(game.clientId);
+        const gameDir = game.client.installDir();
+        if (!region || !gameDir) continue;
+        startupSandboxCheckedIds.add(game.id);
+
+        void (async () => {
+          try {
+            const local = await detectLocalSandbox(gameDir);
+            if (!local.installed) return;
+            const pkg = await fetchOfficialSandboxPackage(region);
+            if (!shouldAutoUpdateSandbox(local, pkg)) return;
+            if (
+              gameRunningByKey()[game.id] ||
+              taskQueue.getState(game.id).busy()
+            ) {
+              return;
+            }
+            if (await isSandboxEditorRunning()) return;
+
+            enqueueSandboxUpdateTask(game, true);
+          } catch (error) {
+            await log(
+              `Startup sandbox update check skipped: ${
+                error instanceof Error ? error.message : String(error)
+              }`
+            );
+          }
+        })();
+      }
+    });
+
     function launcherTasksBusy() {
       return (
         anyGameRunning() ||

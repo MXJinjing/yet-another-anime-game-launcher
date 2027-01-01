@@ -20,6 +20,7 @@ import { join } from "path-browserify";
 import {
   buildWpfPackagesUrl,
   isValidSandboxVersion,
+  parseSandboxManifest,
   parseWpfPackagesResponse,
   parseWpfVersionFromConfig,
   SANDBOX_EXE_RELATIVE_PATH,
@@ -33,6 +34,7 @@ import {
 
 export type SandboxFs = {
   exists(path: string): Promise<boolean>;
+  fileSize(path: string): Promise<number>;
   mkdirp(path: string): Promise<void>;
   remove(path: string): Promise<void>;
   move(from: string, to: string): Promise<void>;
@@ -42,6 +44,14 @@ export type SandboxFs = {
 
 const defaultFs: SandboxFs = {
   exists: fileOrDirExists,
+  fileSize: async path => {
+    const { stdOut } = await exec(["/usr/bin/stat", "-f", "%z", resolve(path)]);
+    const size = Number(stdOut.trim());
+    if (!Number.isSafeInteger(size) || size < 0) {
+      throw new Error(`Invalid file size for ${path}`);
+    }
+    return size;
+  },
   mkdirp: async path => {
     await mkdirp(path);
   },
@@ -118,6 +128,18 @@ function escapeRegExp(value: string): string {
 
 function bracketFirst(value: string): string {
   return value.length > 0 ? `[${value[0]}]${value.slice(1)}` : value;
+}
+
+export async function isSandboxEditorRunning(): Promise<boolean> {
+  return isProcessMatchingRunning(bracketFirst("BeyondEditor\\.exe"));
+}
+
+/** Startup auto-check updates only sandboxes that already exist locally. */
+export function shouldAutoUpdateSandbox(
+  local: LocalSandboxInfo,
+  pkg: OfficialSandboxPackage
+): boolean {
+  return local.installed && local.version !== pkg.version;
 }
 
 export type SandboxProgramDeps = {
@@ -231,6 +253,125 @@ export async function installStagedSandbox(options: {
   }
 }
 
+export type SandboxVerifySummary = {
+  ok: boolean;
+  totalFiles: number;
+  checkedFiles: number;
+  badPaths: string[];
+};
+
+/**
+ * Verifies installed BeyondAssets files against the `beyond_pkg_version`
+ * JSON-Lines manifest using file size first and MD5 for size-matching files.
+ */
+export async function* verifySandboxManifest(options: {
+  gameDir: string;
+  fs?: SandboxFs;
+  computeMd5?: (path: string) => Promise<string>;
+  zh?: boolean;
+}): TaskProgram<SandboxVerifySummary> {
+  const { gameDir, fs = defaultFs, computeMd5 = md5, zh = true } = options;
+  yield [
+    "setRawStateText",
+    zh
+      ? "正在读取千星沙箱清单并核验本地资源文件…"
+      : "Reading sandbox manifest and verifying local files…",
+  ];
+  let manifestText: string;
+  try {
+    manifestText = await fs.readText(join(gameDir, SANDBOX_VERSION_FILENAME));
+  } catch {
+    throw new Error(
+      zh
+        ? "找不到安装后的 beyond_pkg_version 清单文件"
+        : "Installed beyond_pkg_version manifest is missing"
+    );
+  }
+  const entries = parseSandboxManifest(manifestText);
+  const totalFiles = entries.length;
+  const badPaths: string[] = [];
+  let checkedFiles = 0;
+  let lastPercent = -1;
+  const concurrency = 8;
+
+  for (let i = 0; i < entries.length; i += concurrency) {
+    // Fail fast: once a batch finds broken files, stop hashing more batches.
+    if (badPaths.length === 0) {
+      const batch = entries.slice(i, i + concurrency);
+      await Promise.all(
+        batch.map(async entry => {
+          const fullPath = join(gameDir, entry.path);
+          try {
+            if (!(await fs.exists(fullPath))) {
+              badPaths.push(entry.path);
+              return;
+            }
+            const size = await fs.fileSize(fullPath);
+            if (size !== entry.fileSize) {
+              badPaths.push(entry.path);
+              return;
+            }
+            const digest = (await computeMd5(fullPath)).trim().toLowerCase();
+            if (digest !== entry.md5) {
+              badPaths.push(entry.path);
+            }
+          } catch {
+            badPaths.push(entry.path);
+          } finally {
+            checkedFiles++;
+          }
+        })
+      );
+    }
+    const processed = Math.min(totalFiles, i + concurrency);
+    const percent =
+      totalFiles > 0 ? Math.floor((processed / totalFiles) * 100) : 100;
+    if (percent !== lastPercent) {
+      lastPercent = percent;
+      yield ["setProgress", percent];
+      yield [
+        "setRawStateText",
+        zh
+          ? `正在核验千星沙箱本地资源文件（${processed}/${totalFiles}）…`
+          : `Verifying sandbox files (${processed}/${totalFiles})…`,
+      ];
+    }
+  }
+
+  return { ok: badPaths.length === 0, totalFiles, checkedFiles, badPaths };
+}
+
+async function restoreReplacedSandbox(options: {
+  gameDir: string;
+  stageDir: string;
+  originalConfig: string | undefined;
+  fs: SandboxFs;
+}): Promise<void> {
+  const { gameDir, stageDir, originalConfig, fs } = options;
+  const backupDir = join(stageDir, "backup");
+  const oldAssets = join(gameDir, SANDBOX_FOLDER_NAME);
+  const oldVersionFile = join(gameDir, SANDBOX_VERSION_FILENAME);
+  const backupAssets = join(backupDir, SANDBOX_FOLDER_NAME);
+  const backupVersionFile = join(backupDir, SANDBOX_VERSION_FILENAME);
+  const configPath = join(gameDir, "config.ini");
+  const ignore = (p: Promise<unknown>) => p.catch(() => undefined);
+
+  const hasBackupAssets = await fs.exists(backupAssets);
+  const hasBackupVersionFile = await fs.exists(backupVersionFile);
+
+  await ignore(fs.remove(oldAssets));
+  await ignore(fs.remove(oldVersionFile));
+  if (hasBackupAssets) await ignore(fs.move(backupAssets, oldAssets));
+  if (hasBackupVersionFile) {
+    await ignore(fs.move(backupVersionFile, oldVersionFile));
+  }
+  if (originalConfig !== undefined) {
+    await ignore(fs.writeText(configPath, originalConfig));
+  } else {
+    await ignore(fs.remove(configPath));
+  }
+}
+
 function dirnameOf(path: string): string {
   const normalized = path.replace(/\/+$/, "");
   const index = normalized.lastIndexOf("/");
@@ -295,8 +436,7 @@ export async function* programUpdateSandbox(options: {
 
   // Refuse to replace files while the sandbox editor (or the game itself, which
   // hosts the in-game sandbox) is running.
-  const editorPattern = bracketFirst("BeyondEditor\\.exe");
-  if (await deps.isProcessRunning(editorPattern)) {
+  if (await deps.isProcessRunning(bracketFirst("BeyondEditor\\.exe"))) {
     throw new TaskFailedError(
       zh
         ? "千星沙箱正在运行，请先关闭沙箱（和已打开它的游戏）再更新。"
@@ -346,7 +486,8 @@ export async function* programUpdateSandbox(options: {
       yield ["setProgress", percent];
       yield [
         "setStateText",
-        "DOWNLOADING_ENVIRONMENT_SPEED",
+        "DOWNLOADING_FILE_PROGRESS",
+        `BeyondAssets_${pkg.version}.zip`,
         formatDownloadSpeed(Number(progress.downloadSpeed)),
         `${humanFileSize(Number(progress.completedLength))}`,
         `${humanFileSize(Number(progress.totalLength))}`,
@@ -385,6 +526,10 @@ export async function* programUpdateSandbox(options: {
         : "Extracting and installing sandbox files…",
     ];
     await deps.extractZip(archivePath, extractDir);
+    const configPath = join(gameDir, "config.ini");
+    const originalConfig = (await deps.fs.exists(configPath))
+      ? await deps.fs.readText(configPath)
+      : undefined;
     await installStagedSandbox({
       stageDir,
       gameDir,
@@ -392,6 +537,55 @@ export async function* programUpdateSandbox(options: {
       fs: deps.fs,
       zh,
     });
+
+    // Post-replacement verification against beyond_pkg_version: if any local
+    // resource is missing/corrupt (or the manifest is unreadable), restore the
+    // previous sandbox from backup before reporting failure.
+    let verification: SandboxVerifySummary;
+    try {
+      verification = yield* verifySandboxManifest({
+        gameDir,
+        fs: deps.fs,
+        computeMd5: deps.computeMd5,
+        zh,
+      });
+    } catch (verifyError) {
+      await restoreReplacedSandbox({
+        gameDir,
+        stageDir,
+        originalConfig,
+        fs: deps.fs,
+      });
+      if (isDownloadCancelledError(verifyError)) throw verifyError;
+      throw new TaskFailedError(
+        `${
+          zh
+            ? "千星沙箱文件核验失败，已回滚到更新前版本"
+            : "Sandbox file verification failed; rolled back"
+        }: ${
+          verifyError instanceof Error
+            ? verifyError.message
+            : String(verifyError)
+        }`
+      );
+    }
+    if (!verification.ok) {
+      await restoreReplacedSandbox({
+        gameDir,
+        stageDir,
+        originalConfig,
+        fs: deps.fs,
+      });
+      throw new TaskFailedError(
+        zh
+          ? `千星沙箱本地资源核验未通过（如 ${
+              verification.badPaths[0] ?? "文件缺失或损坏"
+            }），已自动回滚到更新前的沙箱版本。`
+          : `Sandbox files failed verification after install (${
+              verification.badPaths[0] ?? "missing/corrupt file"
+            }); rolled back to the previous sandbox.`
+      );
+    }
     yield ["setProgress", 100];
     return { updated: true, version: pkg.version };
   } catch (error) {
