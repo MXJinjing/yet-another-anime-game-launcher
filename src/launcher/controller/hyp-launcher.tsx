@@ -12,6 +12,11 @@ import type { SophonInstallSelection } from "../../integrations/sophon-install-o
 import { resolvePredownloadVisibility } from "../model/predownload-visibility";
 import { screenshotDirectoryPath } from "../model/screenshot-directory";
 import {
+  isSandboxClientId,
+  sandboxRegionForClientId,
+} from "../../clients/mhy/sandbox/sandbox-package";
+import { programUpdateSandbox } from "../../clients/mhy/sandbox/program-update-sandbox";
+import {
   createGlobalSettings,
   GAME_SETTINGS_WINE_TAB,
   GLOBAL_SETTINGS_TAB,
@@ -1585,6 +1590,47 @@ export async function createHypLauncher({
       const globalBusy = taskQueue.getState(GLOBAL_TASK_KEY).busy();
       setGlobalTaskActive(globalBusy);
     });
+    function sandboxMenuSupported(game: HypGame | undefined): boolean {
+      if (!game || !isSandboxClientId(game.clientId)) return false;
+      if (game.client.installState() !== "INSTALLED") return false;
+      if (!sandboxRegionForClientId(game.clientId)) return false;
+      return Boolean(game.client.installDir());
+    }
+
+    function startUpdateSandbox(game: HypGame) {
+      if (!sandboxMenuSupported(game)) return;
+      if (actionDisabled() || taskQueue.getState(game.id).busy()) return;
+      const region = sandboxRegionForClientId(game.clientId);
+      const gameDir = game.client.installDir();
+      if (!region || !gameDir) return;
+      const zh = locale.currentLanguage.startsWith("zh");
+      taskQueue.enqueue({
+        key: game.id,
+        name: "UPDATING",
+        suppressCompletionNotification: true,
+        fn: async function* () {
+          const result = yield* programUpdateSandbox({
+            aria2,
+            gameDir,
+            region,
+            zh,
+            gameExecutable: game.client.gameExecutable?.(),
+            downloadKey: game.namespace,
+          });
+          notificationService.show({
+            status: "success",
+            title: "千星沙箱",
+            description: result.updated
+              ? zh
+                ? `千星沙箱已安装/更新到版本 ${result.version}`
+                : `Sandbox installed/updated to ${result.version}`
+              : zh
+              ? `千星沙箱已是最新版本（${result.version}）`
+              : `Sandbox is already up to date (${result.version})`,
+          });
+        },
+      });
+    }
     function launcherTasksBusy() {
       return (
         anyGameRunning() ||
@@ -2807,6 +2853,24 @@ export async function createHypLauncher({
                           >
                             {locale.get("SETTING_CHECK_INTEGRITY")}
                           </button>
+                          <Show when={sandboxMenuSupported(selectedGame())}>
+                            <button
+                              class="hyp-menu-item"
+                              disabled={
+                                actionDisabled() ||
+                                taskQueue.getState(selectedGame().id).busy() ||
+                                selectedGameRunning()
+                              }
+                              onClick={() => {
+                                startUpdateSandbox(selectedGame());
+                                onClose();
+                              }}
+                            >
+                              {locale.currentLanguage.startsWith("zh")
+                                ? "检查更新千星沙箱"
+                                : "Check Sandbox Updates"}
+                            </button>
+                          </Show>
                           <button
                             class="hyp-menu-item"
                             disabled={!selectedGame().client.installDir()}
