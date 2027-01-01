@@ -45,6 +45,20 @@ describe("wine props registry script", () => {
     expect(registryValue(script, "DisableHidraw")).toBe("0");
   });
 
+  it("forces WPF software rendering for the editor subprocess", () => {
+    for (const gameControllerFix of [true, false]) {
+      const script = buildWinePropsScript({
+        retina: false,
+        leftCmd: false,
+        gameControllerFix,
+      });
+      expect(script).toContain(
+        'reg add "HKEY_CURRENT_USER\\Software\\Microsoft\\Avalon.Graphics" /v "DisableHWAcceleration" /t REG_DWORD /d 1 /f'
+      );
+      expect(registryValue(script, "DisableHWAcceleration")).toBe("1");
+    }
+  });
+
   it("always ends with a clean exit code", () => {
     for (const fix of [true, false]) {
       const script = buildWinePropsScript({
