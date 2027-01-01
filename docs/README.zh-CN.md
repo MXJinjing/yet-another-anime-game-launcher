@@ -30,7 +30,7 @@ OS 为国际服，CN 为中国服。PP 提供独立版和合并版。发行包�
 | --- | --- | --- |
 | `mhycn` | 国服多版本 | GI（CN）、HSR（CN）、ZZZ（CN）、PP（CN，alpha） |
 | `mhyos` | 国际版多版本 | GI（OS）、HSR（OS）、ZZZ（OS）、BH3（OS）、PP（OS，alpha） |
-| `all` | 全版本 | GI、HSR、ZZZ（均含 CN 和 OS）以及 BH3（OS），不含 PP |
+| `all` | 全版本 | GI、HSR、ZZZ（均含 CN 和 OS）以及 BH3（OS）、PP（CN 和 OS，alpha） |
 | `hk4eos` / `hk4ecn` | 单版本 | GI OS / GI CN |
 | `hkrpgos` / `hkrpgcn` | 单版本 | HSR OS / HSR CN |
 | `napos` / `napcn` | 单版本 | ZZZ OS / ZZZ CN |
