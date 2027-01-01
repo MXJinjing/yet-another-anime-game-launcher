@@ -19,6 +19,11 @@ export type WineProps = {
  * always written because it is what the switch controls: leaving the value at
  * `1` after the user turns the option off would keep the workaround applied.
  * "Enable SDL" is never reset to `0`, which would disable a working backend.
+ *
+ * WPF's hardware-accelerated renderer uses a D3D9/OpenGL path that renders
+ * black, flickering windows on Wine (seen in BeyondEditor, whose UI only
+ * repaints hovered buttons). Disabling WPF hardware acceleration forces its
+ * software renderer and does not affect non-WPF (for example Unity) processes.
  */
 export function buildWinePropsScript(props: WineProps): string {
   const controllerFix = props.gameControllerFix
@@ -44,6 +49,7 @@ reg add "HKEY_CURRENT_USER\\Software\\Wine\\Mac Driver" /v LeftCommandIsCtrl /t 
 reg add "HKLM\\System\\CurrentControlSet\\Services\\winebus" /v DisableHidraw /t REG_DWORD /d ${
     props.gameControllerFix ? 1 : 0
   } /f
+reg add "HKEY_CURRENT_USER\\Software\\Microsoft\\Avalon.Graphics" /v "DisableHWAcceleration" /t REG_DWORD /d 1 /f
 ${controllerFix}${crossarchReg}exit /b 0
 `;
 }
