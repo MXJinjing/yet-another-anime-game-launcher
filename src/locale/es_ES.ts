@@ -233,8 +233,9 @@ export const es_ES: typeof zh_CN = {
   SETTING_ENABLE_ADVANCED: en.SETTING_ENABLE_ADVANCED,
   SETTING_OPEN_SHADERS_FOLDER: en.SETTING_OPEN_SHADERS_FOLDER,
 
-  NO_ENOUGH_DISKSPACE: en.NO_ENOUGH_DISKSPACE,
-  NO_ENOUGH_DISKSPACE_DESC: en.NEW_VERSION_AVAILABLE_DESC,
+  NO_ENOUGH_DISKSPACE: "Espacio en disco insuficiente.",
+  NO_ENOUGH_DISKSPACE_DESC:
+    "Se necesitan al menos {0}GiB ({1}GB) de espacio libre en disco para descomprimir e instalar.",
 
   UPDATE: en.UPDATE,
 
