@@ -1603,9 +1603,7 @@ export async function createHypLauncher({
       return Boolean(game.client.installDir());
     }
 
-    function startUpdateSandbox(game: HypGame) {
-      if (!sandboxMenuSupported(game)) return;
-      if (actionDisabled() || taskQueue.getState(game.id).busy()) return;
+    function enqueueSandboxUpdateTask(game: HypGame, auto: boolean) {
       const region = sandboxRegionForClientId(game.clientId);
       const gameDir = game.client.installDir();
       if (!region || !gameDir) return;
@@ -1614,6 +1612,10 @@ export async function createHypLauncher({
         key: game.id,
         name: "UPDATING",
         suppressCompletionNotification: true,
+        downloadTask: {
+          title: zh ? "千星沙箱" : "Miliastra Sandbox",
+          key: game.namespace,
+        },
         fn: async function* () {
           const result = yield* programUpdateSandbox({
             aria2,
@@ -1623,20 +1625,33 @@ export async function createHypLauncher({
             gameExecutable: game.client.gameExecutable?.(),
             downloadKey: game.namespace,
           });
-          notificationService.show({
-            status: "success",
-            title: "千星沙箱",
-            description: result.updated
-              ? zh
-                ? `千星沙箱已安装/更新到版本 ${result.version}`
-                : `Sandbox installed/updated to ${result.version}`
-              : zh
-              ? `千星沙箱已是最新版本（${result.version}）`
-              : `Sandbox is already up to date (${result.version})`,
-          });
+          if (result.updated || !auto) {
+            notificationService.show({
+              status: "success",
+              title: "千星沙箱",
+              description: result.updated
+                ? auto
+                  ? zh
+                    ? `已自动更新千星沙箱到版本 ${result.version}`
+                    : `Sandbox automatically updated to ${result.version}`
+                  : zh
+                  ? `千星沙箱已安装/更新到版本 ${result.version}`
+                  : `Sandbox installed/updated to ${result.version}`
+                : zh
+                ? `千星沙箱已是最新版本（${result.version}）`
+                : `Sandbox is already up to date (${result.version})`,
+            });
+          }
         },
       });
     }
+
+    function startUpdateSandbox(game: HypGame) {
+      if (!sandboxMenuSupported(game)) return;
+      if (actionDisabled() || taskQueue.getState(game.id).busy()) return;
+      enqueueSandboxUpdateTask(game, false);
+    }
+
     // Check sandbox updates once per launcher startup for already-installed
     // sandboxes. Version checks run outside the task queue and stay silent when
     // up to date or unreachable; only an actual update runs as a task.
@@ -1668,31 +1683,7 @@ export async function createHypLauncher({
             }
             if (await isSandboxEditorRunning()) return;
 
-            const zh = locale.currentLanguage.startsWith("zh");
-            taskQueue.enqueue({
-              key: game.id,
-              name: "UPDATING",
-              suppressCompletionNotification: true,
-              fn: async function* () {
-                const result = yield* programUpdateSandbox({
-                  aria2,
-                  gameDir,
-                  region,
-                  zh,
-                  gameExecutable: game.client.gameExecutable?.(),
-                  downloadKey: game.namespace,
-                });
-                if (result.updated) {
-                  notificationService.show({
-                    status: "success",
-                    title: "千星沙箱",
-                    description: zh
-                      ? `已自动更新千星沙箱到版本 ${result.version}`
-                      : `Sandbox automatically updated to ${result.version}`,
-                  });
-                }
-              },
-            });
+            enqueueSandboxUpdateTask(game, true);
           } catch (error) {
             await log(
               `Startup sandbox update check skipped: ${

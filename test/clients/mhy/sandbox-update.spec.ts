@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildWpfPackagesUrl,
   isSandboxClientId,
+  parseSandboxManifest,
   parseWpfPackagesResponse,
   parseWpfVersionFromConfig,
   SANDBOX_EXE_RELATIVE_PATH,
@@ -14,6 +16,7 @@ import {
   installStagedSandbox,
   programUpdateSandbox,
   shouldAutoUpdateSandbox,
+  verifySandboxManifest,
   type SandboxFs,
 } from "@src/clients/mhy/sandbox/program-update-sandbox";
 import type { TaskProgram } from "@tasks/task-program";
@@ -115,6 +118,11 @@ function createMemoryFs(seed: Record<string, string> = {}) {
       for (const dir of movedDirs) dirs.add(dir);
       dirs.add(to);
     },
+    async fileSize(path) {
+      const value = files.get(path);
+      if (value === undefined) throw new Error(`File missing: ${path}`);
+      return Buffer.byteLength(value, "utf8");
+    },
     async readText(path) {
       const value = files.get(path);
       if (value === undefined) throw new Error(`File missing: ${path}`);
@@ -151,6 +159,41 @@ function createFakeAria2(fs: SandboxFs) {
   };
 }
 
+function md5Hex(text: string): string {
+  return createHash("md5").update(text, "utf8").digest("hex");
+}
+
+function manifestLine(remoteName: string, content: string): string {
+  return JSON.stringify({
+    remoteName,
+    md5: md5Hex(content),
+    fileSize: Buffer.byteLength(content, "utf8"),
+  });
+}
+
+async function defaultComputeMd5(fs: SandboxFs, path: string): Promise<string> {
+  if (path.endsWith("sandbox.zip")) return PKG.md5;
+  return md5Hex(await fs.readText(path));
+}
+
+async function defaultExtractZip(
+  fs: SandboxFs,
+  _archive: string,
+  destination: string
+): Promise<void> {
+  const exeContent = "new-editor";
+  const extraRel = "BeyondAssets/updated-only.dll";
+  const extraContent = "updated-only";
+  const manifestText =
+    [
+      manifestLine(SANDBOX_EXE_RELATIVE_PATH, exeContent),
+      manifestLine(extraRel, extraContent),
+    ].join("\r\n") + "\r\n";
+  await fs.writeText(`${destination}/${SANDBOX_EXE_RELATIVE_PATH}`, exeContent);
+  await fs.writeText(`${destination}/${extraRel}`, extraContent);
+  await fs.writeText(`${destination}/beyond_pkg_version`, manifestText);
+}
+
 function createBaseDeps(fs: SandboxFs) {
   const fakeAria2 = createFakeAria2(fs);
   return {
@@ -158,21 +201,13 @@ function createBaseDeps(fs: SandboxFs) {
     deps: {
       fs,
       fetchPackage: vi.fn(async () => PKG),
-      computeMd5: vi.fn(async () => PKG.md5),
+      computeMd5: vi.fn((path: string) => defaultComputeMd5(fs, path)),
       isProcessRunning: vi.fn(
         async (_pattern: string): Promise<boolean> => false
       ),
-      extractZip: vi.fn(async (_archive: string, destination: string) => {
-        await fs.writeText(
-          `${destination}/${SANDBOX_EXE_RELATIVE_PATH}`,
-          "new-editor"
-        );
-        await fs.writeText(
-          `${destination}/BeyondAssets/updated-only.dll`,
-          "updated-only"
-        );
-        await fs.writeText(`${destination}/beyond_pkg_version`, "manifest-v2");
-      }),
+      extractZip: vi.fn((archive: string, destination: string) =>
+        defaultExtractZip(fs, archive, destination)
+      ),
     },
   };
 }
@@ -365,10 +400,91 @@ describe("programUpdateSandbox task", () => {
     expect(fs.files.get(`${GAME_DIR}/${SANDBOX_EXE_RELATIVE_PATH}`)).toBe(
       "new-editor"
     );
-    expect(fs.files.get(`${GAME_DIR}/beyond_pkg_version`)).toBe("manifest-v2");
+    expect(fs.files.get(`${GAME_DIR}/beyond_pkg_version`)).toContain(
+      "BeyondAssets/updated-only.dll"
+    );
     expect(fs.files.get(`${GAME_DIR}/config.ini`)).toBe(
       `game_version=7.3.0\nwpf_version=${PKG.version}\n`
     );
+    // Post-replacement verification hashes installed files in gameDir.
+    expect(deps.computeMd5).toHaveBeenCalledWith(
+      `${GAME_DIR}/BeyondAssets/updated-only.dll`
+    );
+    expect(deps.computeMd5).toHaveBeenCalledWith(
+      `${GAME_DIR}/${SANDBOX_EXE_RELATIVE_PATH}`
+    );
+    expect(await fs.exists(STAGE_DIR)).toBe(false);
+  });
+
+  it("rolls back files and config when post-install manifest verification fails", async () => {
+    const fs = createMemoryFs({
+      [`${GAME_DIR}/BeyondAssets/old.dll`]: "old",
+      [`${GAME_DIR}/${SANDBOX_EXE_RELATIVE_PATH}`]: "old-exe",
+      [`${GAME_DIR}/beyond_pkg_version`]: "manifest-v1",
+      [`${GAME_DIR}/config.ini`]: "wpf_version=7.2.0.1\n",
+    });
+    const { fakeAria2, deps } = createBaseDeps(fs);
+    deps.computeMd5.mockImplementation(async (path: string) => {
+      if (path === `${GAME_DIR}/BeyondAssets/updated-only.dll`) {
+        return "ffffffffffffffffffffffffffffffff";
+      }
+      return defaultComputeMd5(fs, path);
+    });
+
+    await expect(
+      runTask(
+        programUpdateSandbox({
+          aria2: fakeAria2.aria2 as never,
+          gameDir: GAME_DIR,
+          region: "CN",
+          deps,
+        })
+      )
+    ).rejects.toThrow(/回滚/);
+
+    expect(fs.files.get(`${GAME_DIR}/BeyondAssets/old.dll`)).toBe("old");
+    expect(
+      fs.files.get(`${GAME_DIR}/BeyondAssets/updated-only.dll`)
+    ).toBeUndefined();
+    expect(fs.files.get(`${GAME_DIR}/beyond_pkg_version`)).toBe("manifest-v1");
+    expect(fs.files.get(`${GAME_DIR}/config.ini`)).toBe(
+      "wpf_version=7.2.0.1\n"
+    );
+    expect(await fs.exists(STAGE_DIR)).toBe(false);
+  });
+
+  it("rolls back when a manifest-listed file is missing after install", async () => {
+    const fs = createMemoryFs({
+      [`${GAME_DIR}/BeyondAssets/old.dll`]: "old",
+      [`${GAME_DIR}/config.ini`]: "keep=1\n",
+    });
+    const { fakeAria2, deps } = createBaseDeps(fs);
+    deps.extractZip.mockImplementation(async (archive, destination) => {
+      await defaultExtractZip(fs, archive, destination);
+      const missingLine = manifestLine(
+        "BeyondAssets/not-extracted.dll",
+        "missing-content"
+      );
+      const existing = await fs.readText(`${destination}/beyond_pkg_version`);
+      await fs.writeText(
+        `${destination}/beyond_pkg_version`,
+        `${existing}${missingLine}\n`
+      );
+    });
+
+    await expect(
+      runTask(
+        programUpdateSandbox({
+          aria2: fakeAria2.aria2 as never,
+          gameDir: GAME_DIR,
+          region: "CN",
+          deps,
+        })
+      )
+    ).rejects.toThrow(/回滚/);
+
+    expect(fs.files.get(`${GAME_DIR}/BeyondAssets/old.dll`)).toBe("old");
+    expect(fs.files.get(`${GAME_DIR}/config.ini`)).toBe("keep=1\n");
     expect(await fs.exists(STAGE_DIR)).toBe(false);
   });
 
@@ -466,5 +582,73 @@ describe("shouldAutoUpdateSandbox", () => {
       shouldAutoUpdateSandbox({ installed: true, version: "7.2.0.1" }, PKG)
     ).toBe(true);
     expect(shouldAutoUpdateSandbox({ installed: true }, PKG)).toBe(true);
+  });
+});
+
+describe("parseSandboxManifest and verifySandboxManifest", () => {
+  it("parses JSON Lines entries with CRLF and backslash separators", () => {
+    const text =
+      manifestLine("BeyondAssets\\a.dll", "hello") +
+      "\r\n\r\n" +
+      manifestLine("BeyondAssets/b.dll", "world");
+    const entries = parseSandboxManifest(text);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.path).toBe("BeyondAssets/a.dll");
+    expect(entries[0]?.fileSize).toBe(5);
+  });
+
+  it("rejects traversal, non-BeyondAssets paths, duplicates and bad hashes", () => {
+    const valid = manifestLine("BeyondAssets/ok.dll", "ok");
+    expect(() => parseSandboxManifest("")).toThrow();
+    expect(() =>
+      parseSandboxManifest(manifestLine("BeyondAssets/../evil", "x"))
+    ).toThrow();
+    expect(() =>
+      parseSandboxManifest(manifestLine("OtherFolder/a.dll", "x"))
+    ).toThrow();
+    expect(() =>
+      parseSandboxManifest(
+        `${valid}\n${manifestLine("beyondassets/OK.DLL", "ok")}\n`
+      )
+    ).toThrow(/Duplicate/);
+    expect(() =>
+      parseSandboxManifest(
+        JSON.stringify({
+          remoteName: "BeyondAssets/a.dll",
+          md5: "xyz",
+          fileSize: 1,
+        })
+      )
+    ).toThrow();
+    expect(() =>
+      parseSandboxManifest(
+        JSON.stringify({
+          remoteName: "BeyondAssets/a.dll",
+          md5: md5Hex("a"),
+          fileSize: -5,
+        })
+      )
+    ).toThrow();
+  });
+
+  it("verifySandboxManifest reports size mismatches without hashing them", async () => {
+    const fs = createMemoryFs({
+      [`${GAME_DIR}/beyond_pkg_version`]: manifestLine(
+        "BeyondAssets/a.bin",
+        "expected-123"
+      ),
+      [`${GAME_DIR}/BeyondAssets/a.bin`]: "bad",
+    });
+    const computeMd5 = vi.fn(async () => md5Hex("expected-123"));
+    const program = verifySandboxManifest({
+      gameDir: GAME_DIR,
+      fs,
+      computeMd5,
+    });
+    let next = await program.next();
+    while (!next.done) next = await program.next();
+    expect(next.value.ok).toBe(false);
+    expect(next.value.badPaths).toContain("BeyondAssets/a.bin");
+    expect(computeMd5).not.toHaveBeenCalled();
   });
 });

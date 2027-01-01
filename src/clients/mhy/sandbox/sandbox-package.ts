@@ -184,3 +184,87 @@ export function updateWpfVersionInConfig(
   }
   return out.join(newline);
 }
+
+export type SandboxManifestEntry = {
+  /** Relative file path under the game directory (BeyondAssets/...). */
+  path: string;
+  md5: string;
+  fileSize: number;
+};
+
+export const SANDBOX_MANIFEST_MAX_BYTES = 8 * 1024 * 1024;
+export const SANDBOX_MANIFEST_MAX_FILES = 20000;
+const SANDBOX_MANIFEST_MAX_LINE_LENGTH = 65536;
+const SANDBOX_MANIFEST_MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024;
+
+/**
+ * Parses `beyond_pkg_version` (JSON Lines) and validates paths, digests and
+ * sizes so manifest entries can never escape BeyondAssets or traverse upward.
+ */
+export function parseSandboxManifest(text: string): SandboxManifestEntry[] {
+  if (!text || text.length > SANDBOX_MANIFEST_MAX_BYTES) {
+    throw new Error("Invalid sandbox manifest size");
+  }
+  const lines = text.split("\n").filter(line => line.trim().length > 0);
+  if (lines.length === 0 || lines.length > SANDBOX_MANIFEST_MAX_FILES) {
+    throw new Error("Invalid sandbox manifest file count");
+  }
+  const seen = new Set<string>();
+  const entries: SandboxManifestEntry[] = [];
+  let totalBytes = 0;
+
+  for (const line of lines) {
+    if (line.length > SANDBOX_MANIFEST_MAX_LINE_LENGTH) {
+      throw new Error("Sandbox manifest line is too long");
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      throw new Error("Invalid JSON in sandbox manifest");
+    }
+    if (!isRecord(raw)) {
+      throw new Error("Invalid entry in sandbox manifest");
+    }
+    const remoteName =
+      typeof raw.remoteName === "string" ? raw.remoteName.trim() : "";
+    const md5 = typeof raw.md5 === "string" ? raw.md5.trim().toLowerCase() : "";
+    const fileSize = raw.fileSize;
+
+    if (
+      !remoteName ||
+      remoteName.startsWith("/") ||
+      remoteName.includes("\0") ||
+      !/^[0-9a-f]{32}$/.test(md5) ||
+      typeof fileSize !== "number" ||
+      !Number.isSafeInteger(fileSize) ||
+      fileSize < 0 ||
+      fileSize > SANDBOX_MANIFEST_MAX_TOTAL_BYTES
+    ) {
+      throw new Error(`Invalid sandbox manifest entry: ${remoteName}`);
+    }
+
+    const normalized = remoteName.replace(/\\/g, "/");
+    const parts = normalized.split("/");
+    if (
+      parts.length < 2 ||
+      parts[0]?.toLowerCase() !== SANDBOX_FOLDER_NAME.toLowerCase() ||
+      parts.some(p => p === "" || p === "." || p === ".." || p.includes(":"))
+    ) {
+      throw new Error(`Unsafe sandbox manifest path: ${remoteName}`);
+    }
+
+    const path = parts.join("/");
+    const key = path.toLowerCase();
+    if (seen.has(key)) {
+      throw new Error(`Duplicate sandbox manifest path: ${path}`);
+    }
+    seen.add(key);
+    totalBytes += fileSize;
+    if (totalBytes > SANDBOX_MANIFEST_MAX_TOTAL_BYTES) {
+      throw new Error("Sandbox manifest exceeds size limit");
+    }
+    entries.push({ path, md5, fileSize });
+  }
+  return entries;
+}
