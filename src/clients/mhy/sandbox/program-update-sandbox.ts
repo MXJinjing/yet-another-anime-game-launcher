@@ -120,6 +120,18 @@ function bracketFirst(value: string): string {
   return value.length > 0 ? `[${value[0]}]${value.slice(1)}` : value;
 }
 
+export async function isSandboxEditorRunning(): Promise<boolean> {
+  return isProcessMatchingRunning(bracketFirst("BeyondEditor\\.exe"));
+}
+
+/** Startup auto-check updates only sandboxes that already exist locally. */
+export function shouldAutoUpdateSandbox(
+  local: LocalSandboxInfo,
+  pkg: OfficialSandboxPackage
+): boolean {
+  return local.installed && local.version !== pkg.version;
+}
+
 export type SandboxProgramDeps = {
   fetchPackage: (region: SandboxRegion) => Promise<OfficialSandboxPackage>;
   fs: SandboxFs;
@@ -295,8 +307,7 @@ export async function* programUpdateSandbox(options: {
 
   // Refuse to replace files while the sandbox editor (or the game itself, which
   // hosts the in-game sandbox) is running.
-  const editorPattern = bracketFirst("BeyondEditor\\.exe");
-  if (await deps.isProcessRunning(editorPattern)) {
+  if (await deps.isProcessRunning(bracketFirst("BeyondEditor\\.exe"))) {
     throw new TaskFailedError(
       zh
         ? "千星沙箱正在运行，请先关闭沙箱（和已打开它的游戏）再更新。"

@@ -13,6 +13,7 @@ import {
 import {
   installStagedSandbox,
   programUpdateSandbox,
+  shouldAutoUpdateSandbox,
   type SandboxFs,
 } from "@src/clients/mhy/sandbox/program-update-sandbox";
 import type { TaskProgram } from "@tasks/task-program";
@@ -443,5 +444,27 @@ describe("programUpdateSandbox task", () => {
     expect(fs.files.get(`${GAME_DIR}/BeyondAssets/old.dll`)).toBe("old");
     expect(fs.files.get(`${GAME_DIR}/config.ini`)).toBe("keep=1\n");
     expect(await fs.exists(STAGE_DIR)).toBe(false);
+  });
+});
+
+describe("shouldAutoUpdateSandbox", () => {
+  it("never auto-installs when the sandbox is not installed locally", () => {
+    expect(shouldAutoUpdateSandbox({ installed: false }, PKG)).toBe(false);
+    expect(
+      shouldAutoUpdateSandbox({ installed: false, version: "7.0.0.1" }, PKG)
+    ).toBe(false);
+  });
+
+  it("returns false when the local sandbox matches the official version", () => {
+    expect(
+      shouldAutoUpdateSandbox({ installed: true, version: PKG.version }, PKG)
+    ).toBe(false);
+  });
+
+  it("returns true when the local version differs or is missing", () => {
+    expect(
+      shouldAutoUpdateSandbox({ installed: true, version: "7.2.0.1" }, PKG)
+    ).toBe(true);
+    expect(shouldAutoUpdateSandbox({ installed: true }, PKG)).toBe(true);
   });
 });
