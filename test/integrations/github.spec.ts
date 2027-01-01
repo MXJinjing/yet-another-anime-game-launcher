@@ -23,6 +23,7 @@ import {
   GithubRequestError,
   getGithubErrorStatus,
   configureGithubEndpoint,
+  githubDirectFallbackUrl,
   normalizeGithubPrefix,
   testGithubPrefix,
 } from "@src/integrations/github";
@@ -45,6 +46,26 @@ describe("GitHub acceleration prefix", () => {
       enabled: false,
       prefix: TEST_GITHUB_PREFIX,
     });
+  });
+
+  it("offers a direct GitHub fallback only after an accelerated request fails", () => {
+    const url =
+      "https://github.com/example/repo/releases/download/v1/pkg.tar.gz";
+    configureGithubEndpoint({
+      enabled: true,
+      prefix: TEST_GITHUB_PREFIX,
+    });
+    const accelerated = applyGithubPrefix(url);
+    expect(accelerated).not.toBe(url);
+    expect(githubDirectFallbackUrl(url, accelerated)).toBe(url);
+    expect(githubDirectFallbackUrl(url, url)).toBeUndefined();
+    expect(
+      githubDirectFallbackUrl("https://example.invalid/file", url)
+    ).toBeUndefined();
+
+    configureGithubEndpoint({ enabled: false, prefix: TEST_GITHUB_PREFIX });
+    expect(applyGithubPrefix(url)).toBe(url);
+    expect(githubDirectFallbackUrl(url, url)).toBeUndefined();
   });
 
   it("normalizes a proxy root and adds a trailing slash", () => {

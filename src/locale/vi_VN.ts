@@ -525,4 +525,10 @@ export const vi_VN: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "Đã sao chép {0}. Nhấn ⌘V để dán và chia sẻ.",
   SETTING_COPY_LOGS_EMPTY: "Không tìm thấy tệp nhật ký.",
   SETTING_COPY_LOGS_FAILED: "Không thể sao chép nhật ký",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "Tải xuống thất bại (HTTP {0}). Thường do lỗi mạng hoặc kết nối GitHub. Hãy thử lại sau hoặc bật/đổi tăng tốc GitHub trong cài đặt tải xuống.",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "Tải xuống thất bại (mã lỗi {0}). Kiểm tra kết nối mạng hoặc cài đặt tăng tốc GitHub rồi thử lại.",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "Tải xuống thất bại. Kiểm tra kết nối mạng hoặc thử bật/đổi tăng tốc GitHub trong cài đặt tải xuống.",
 };

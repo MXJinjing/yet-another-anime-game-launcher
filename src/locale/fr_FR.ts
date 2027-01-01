@@ -540,4 +540,10 @@ export const fr_FR: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "{0} copié. Collez avec ⌘V pour partager.",
   SETTING_COPY_LOGS_EMPTY: "Aucun fichier journal trouvé.",
   SETTING_COPY_LOGS_FAILED: "Échec de la copie des journaux",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "Échec du téléchargement (HTTP {0}). Il s'agit généralement d'un problème réseau ou de connexion à GitHub. Réessayez plus tard ou activez/modifiez l'accélération GitHub dans les paramètres de téléchargement.",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "Échec du téléchargement (code d'erreur {0}). Vérifiez la connexion réseau ou les paramètres d'accélération GitHub, puis réessayez.",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "Échec du téléchargement. Vérifiez la connexion réseau ou essayez d'activer/modifier l'accélération GitHub dans les paramètres de téléchargement.",
 };

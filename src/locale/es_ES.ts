@@ -533,4 +533,10 @@ export const es_ES: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "Se copió {0}. Pega con ⌘V para compartir.",
   SETTING_COPY_LOGS_EMPTY: "No se encontraron archivos de registro.",
   SETTING_COPY_LOGS_FAILED: "Error al copiar los registros",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "Descarga fallida (HTTP {0}). Suele ser un problema de red o de conexión con GitHub. Inténtalo más tarde o activa/cambia la aceleración de GitHub en Ajustes de descarga.",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "Descarga fallida (código de error {0}). Comprueba la conexión de red o los ajustes de aceleración de GitHub y vuelve a intentarlo.",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "Descarga fallida. Comprueba la red o prueba a activar/cambiar la aceleración de GitHub en Ajustes de descarga.",
 };

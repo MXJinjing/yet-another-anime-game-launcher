@@ -524,4 +524,10 @@ export const ja_JP: typeof zh_CN = {
     "{0} をコピーしました。⌘V で貼り付けて共有できます。",
   SETTING_COPY_LOGS_EMPTY: "ログファイルが見つかりません。",
   SETTING_COPY_LOGS_FAILED: "ログのコピーに失敗しました",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "ダウンロードに失敗しました（HTTP {0}）。ネットワークまたは GitHub 接続の問題の可能性があります。再試行するか、ダウンロード設定で GitHub アクセラレーションを有効化・変更してください。",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "ダウンロードに失敗しました（エラーコード {0}）。ネットワーク接続または GitHub アクセラレーション設定を確認してから再試行してください。",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "ダウンロードに失敗しました。ネットワーク接続を確認するか、ダウンロード設定で GitHub アクセラレーションを有効化・変更してください。",
 };

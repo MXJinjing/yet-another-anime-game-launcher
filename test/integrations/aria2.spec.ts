@@ -7,7 +7,10 @@ vi.mock("@runtime/async", () => ({
 }));
 vi.mock("@runtime/binary", () => ({ sha256_16: vi.fn(async () => "gid") }));
 vi.mock("@runtime/storage", () => ({ getKeyOrDefault: vi.fn() }));
-vi.mock("@platform/neutralino", () => ({ fileOrDirExists: vi.fn() }));
+vi.mock("@platform/neutralino", () => ({
+  fileOrDirExists: vi.fn(),
+  removeFileIfExists: vi.fn(async () => undefined),
+}));
 vi.mock("@logging/logger", () => ({ log: vi.fn() }));
 vi.mock("@download/stream-scheduler", () => ({
   registerStream: vi.fn(),
@@ -22,13 +25,18 @@ vi.mock("@download/task-registry", () => ({
   updateDownloadTaskOverall: vi.fn(),
 }));
 vi.mock("@src/integrations/github", () => ({
-  applyGithubPrefix: (url: string) => url,
+  applyGithubPrefix: vi.fn((url: string) => url),
+  githubDirectFallbackUrl: vi.fn(() => undefined),
 }));
 
 import { WebSocket as RPC } from "libaria2-ts";
 import { sha256_16 } from "@runtime/binary";
 import { getKeyOrDefault } from "@runtime/storage";
-import { fileOrDirExists } from "@platform/neutralino";
+import { fileOrDirExists, removeFileIfExists } from "@platform/neutralino";
+import {
+  applyGithubPrefix,
+  githubDirectFallbackUrl,
+} from "@src/integrations/github";
 import {
   registerStream,
   unregisterStream,
@@ -83,6 +91,8 @@ beforeEach(() => {
     async (_key, fallback) => fallback
   );
   vi.mocked(fileOrDirExists).mockResolvedValue(true);
+  vi.mocked(applyGithubPrefix).mockImplementation((url: string) => url);
+  vi.mocked(githubDirectFallbackUrl).mockReturnValue(undefined);
 });
 
 describe("aria2 download lifecycle", () => {
@@ -176,6 +186,65 @@ describe("aria2 download lifecycle", () => {
       expect(rpc.addUri).toHaveBeenCalledOnce();
     }
   );
+
+  it("retries an accelerated download over direct URL once after failure", async () => {
+    const directUri =
+      "https://github.com/example/repo/releases/download/v1/pkg.tar.gz";
+    const mirrorUri = `https://mirror.invalid/${directUri}`;
+    vi.mocked(applyGithubPrefix).mockImplementation(
+      (url: string) => `https://mirror.invalid/${url}`
+    );
+    vi.mocked(githubDirectFallbackUrl).mockImplementation((original, failed) =>
+      failed !== original ? original : undefined
+    );
+
+    rpc.tellStatus
+      .mockRejectedValueOnce({ code: 1 }) // pre-check: task missing
+      .mockResolvedValueOnce({
+        ...status("error"),
+        errorCode: 29,
+        errorMessage: "status=502",
+      })
+      .mockResolvedValueOnce(status("complete"));
+
+    await collect(
+      (
+        await client()
+      ).doStreamingDownload({
+        uri: directUri,
+        absDst: request.absDst,
+      })
+    );
+
+    expect(rpc.addUri).toHaveBeenCalledTimes(2);
+    expect(rpc.addUri).toHaveBeenNthCalledWith(
+      1,
+      mirrorUri,
+      expect.objectContaining({ gid: "gid" })
+    );
+    expect(rpc.addUri).toHaveBeenNthCalledWith(
+      2,
+      directUri,
+      expect.objectContaining({ gid: "gid" })
+    );
+    expect(rpc.removeDownloadResult).toHaveBeenCalledWith("gid");
+    expect(removeFileIfExists).toHaveBeenCalledWith(request.absDst);
+    expect(removeFileIfExists).toHaveBeenCalledWith(`${request.absDst}.aria2`);
+  });
+
+  it("does not fall back when download fails without a fallback URL", async () => {
+    rpc.tellStatus.mockRejectedValueOnce({ code: 1 }).mockResolvedValueOnce({
+      ...status("error"),
+      errorCode: 29,
+      errorMessage: "status=502",
+    });
+
+    await expect(
+      collect((await client()).doStreamingDownload(request))
+    ).rejects.toBeInstanceOf(DownloadFailedError);
+    expect(rpc.addUri).toHaveBeenCalledTimes(1);
+    expect(removeFileIfExists).not.toHaveBeenCalled();
+  });
 
   it("passes normalized proxy and configured bandwidth to the backend", async () => {
     const settings: Record<string, string> = {

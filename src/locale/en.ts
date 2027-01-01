@@ -535,4 +535,10 @@ export const en: typeof zh_CN = {
   SETTING_COPY_LOGS_SUCCESS_DESC: "Copied {0}. Paste with ⌘V to share.",
   SETTING_COPY_LOGS_EMPTY: "No log files found.",
   SETTING_COPY_LOGS_FAILED: "Failed to copy logs",
+  DOWNLOAD_FAILED_HTTP_STATUS:
+    "Download failed (HTTP {0}). This is usually a network or GitHub connection issue. Try again later, or enable/change GitHub acceleration in Download settings.",
+  DOWNLOAD_FAILED_ERROR_CODE:
+    "Download failed (error code {0}). Check your network connection or GitHub acceleration settings, then try again.",
+  DOWNLOAD_FAILED_NETWORK_HINT:
+    "Download failed. Check your network connection or try enabling/changing GitHub acceleration in Download settings.",
 };
