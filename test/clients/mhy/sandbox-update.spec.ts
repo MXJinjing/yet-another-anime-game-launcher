@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildWpfPackagesUrl,
-  formatSandboxMenuLabel,
   isSandboxClientId,
   parseWpfPackagesResponse,
   parseWpfVersionFromConfig,
@@ -262,49 +261,6 @@ describe("sandbox package metadata and version config", () => {
       `wpf_version=${PKG.version}\n`
     );
     expect(() => updateWpfVersionInConfig("", "bad\nversion")).toThrow();
-  });
-
-  it("formats localized menu labels per state", () => {
-    expect(
-      formatSandboxMenuLabel(
-        { installed: false, checking: true, updateAvailable: false },
-        true
-      )
-    ).toContain("检查");
-    expect(
-      formatSandboxMenuLabel(
-        { installed: false, checking: false, updateAvailable: false },
-        true
-      )
-    ).toBe("安装千星沙箱");
-    expect(
-      formatSandboxMenuLabel(
-        {
-          installed: true,
-          checking: false,
-          updateAvailable: true,
-          latestVersion: PKG.version,
-        },
-        false
-      )
-    ).toBe(`Update Sandbox (${PKG.version})`);
-    expect(
-      formatSandboxMenuLabel(
-        {
-          installed: true,
-          checking: false,
-          updateAvailable: false,
-          latestVersion: PKG.version,
-        },
-        true
-      )
-    ).toBe("千星沙箱已是最新");
-    expect(
-      formatSandboxMenuLabel(
-        { installed: true, checking: false, updateAvailable: false },
-        false
-      )
-    ).toBe("Check / Update Sandbox");
   });
 });
 

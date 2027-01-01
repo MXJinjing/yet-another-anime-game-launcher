@@ -12,16 +12,10 @@ import type { SophonInstallSelection } from "../../integrations/sophon-install-o
 import { resolvePredownloadVisibility } from "../model/predownload-visibility";
 import { screenshotDirectoryPath } from "../model/screenshot-directory";
 import {
-  formatSandboxMenuLabel,
   isSandboxClientId,
   sandboxRegionForClientId,
-  type OfficialSandboxPackage,
 } from "../../clients/mhy/sandbox/sandbox-package";
-import {
-  detectLocalSandbox,
-  fetchOfficialSandboxPackage,
-  programUpdateSandbox,
-} from "../../clients/mhy/sandbox/program-update-sandbox";
+import { programUpdateSandbox } from "../../clients/mhy/sandbox/program-update-sandbox";
 import {
   createGlobalSettings,
   GAME_SETTINGS_WINE_TAB,
@@ -1596,106 +1590,11 @@ export async function createHypLauncher({
       const globalBusy = taskQueue.getState(GLOBAL_TASK_KEY).busy();
       setGlobalTaskActive(globalBusy);
     });
-    type SandboxMenuStatus = {
-      installed: boolean;
-      localVersion?: string;
-      latestVersion?: string;
-      latest?: OfficialSandboxPackage;
-      updateAvailable: boolean;
-      checking: boolean;
-    };
-    const [sandboxStates, setSandboxStates] = createSignal<
-      Record<string, SandboxMenuStatus>
-    >({});
-    const sandboxCheckInflight = new Set<string>();
-    const lastSandboxCheckAt: Record<string, number> = {};
-
     function sandboxMenuSupported(game: HypGame | undefined): boolean {
       if (!game || !isSandboxClientId(game.clientId)) return false;
       if (game.client.installState() !== "INSTALLED") return false;
       if (!sandboxRegionForClientId(game.clientId)) return false;
       return Boolean(game.client.installDir());
-    }
-
-    async function refreshSandboxStatus(game: HypGame, force = false) {
-      if (!sandboxMenuSupported(game)) return;
-      if (!force && sandboxCheckInflight.has(game.id)) return;
-      const now = Date.now();
-      if (!force && now - (lastSandboxCheckAt[game.id] ?? 0) < 30_000) return;
-      lastSandboxCheckAt[game.id] = now;
-      sandboxCheckInflight.add(game.id);
-
-      const region = sandboxRegionForClientId(game.clientId);
-      const gameDir = game.client.installDir();
-      const prev = sandboxStates()[game.id];
-      setSandboxStates(current => ({
-        ...current,
-        [game.id]: {
-          installed: prev?.installed ?? false,
-          localVersion: prev?.localVersion,
-          latestVersion: prev?.latestVersion,
-          latest: prev?.latest,
-          updateAvailable: prev?.updateAvailable ?? false,
-          checking: true,
-        },
-      }));
-      try {
-        const local = await detectLocalSandbox(gameDir);
-        let latest: OfficialSandboxPackage | undefined = prev?.latest;
-        try {
-          if (region) latest = await fetchOfficialSandboxPackage(region);
-        } catch {
-          // Background check failures keep any previously cached official version.
-        }
-        setSandboxStates(current => ({
-          ...current,
-          [game.id]: {
-            installed: local.installed,
-            localVersion: local.version,
-            latestVersion: latest?.version,
-            latest,
-            updateAvailable: latest
-              ? !local.installed || local.version !== latest.version
-              : false,
-            checking: false,
-          },
-        }));
-      } finally {
-        sandboxCheckInflight.delete(game.id);
-      }
-    }
-
-    // Re-check automatically when switching games, after a game version change,
-    // or when the per-game task queue goes idle (e.g. right after an update).
-    createEffect(
-      on(
-        () =>
-          [
-            selectedGame().id,
-            selectedGame().client.gameVersion?.(),
-            selectedGame().client.installState(),
-            taskQueue.getState(selectedGame().id).busy(),
-          ] as const,
-        ([gameId]) => {
-          const game = games.find(candidate => candidate.id === gameId);
-          if (game && !taskQueue.getState(game.id).busy()) {
-            void refreshSandboxStatus(game);
-          }
-        }
-      )
-    );
-
-    function sandboxMenuLabelFor(game: HypGame): string {
-      const state = sandboxStates()[game.id];
-      return formatSandboxMenuLabel(
-        {
-          installed: state?.installed ?? false,
-          checking: state?.checking ?? false,
-          updateAvailable: state?.updateAvailable ?? false,
-          latestVersion: state?.latestVersion,
-        },
-        locale.currentLanguage.startsWith("zh")
-      );
     }
 
     function startUpdateSandbox(game: HypGame) {
@@ -1718,18 +1617,6 @@ export async function createHypLauncher({
             gameExecutable: game.client.gameExecutable?.(),
             downloadKey: game.namespace,
           });
-          setSandboxStates(current => ({
-            ...current,
-            [game.id]: {
-              installed: true,
-              localVersion: result.version,
-              latestVersion: result.version,
-              latest: current[game.id]?.latest,
-              updateAvailable: false,
-              checking: false,
-            },
-          }));
-          lastSandboxCheckAt[game.id] = Date.now();
           notificationService.show({
             status: "success",
             title: "千星沙箱",
@@ -2979,7 +2866,9 @@ export async function createHypLauncher({
                                 onClose();
                               }}
                             >
-                              {sandboxMenuLabelFor(selectedGame())}
+                              {locale.currentLanguage.startsWith("zh")
+                                ? "检查更新千星沙箱"
+                                : "Check Sandbox Updates"}
                             </button>
                           </Show>
                           <button

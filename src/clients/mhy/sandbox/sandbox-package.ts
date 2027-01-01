@@ -184,33 +184,3 @@ export function updateWpfVersionInConfig(
   }
   return out.join(newline);
 }
-
-export function formatSandboxMenuLabel(
-  state: {
-    installed: boolean;
-    checking: boolean;
-    updateAvailable: boolean;
-    latestVersion?: string;
-  },
-  zh: boolean
-): string {
-  if (state.checking && !state.latestVersion) {
-    return zh ? "千星沙箱：检查更新中…" : "Sandbox: Checking updates…";
-  }
-  if (!state.installed) {
-    return zh ? "安装千星沙箱" : "Install Sandbox";
-  }
-  if (state.updateAvailable) {
-    return state.latestVersion
-      ? zh
-        ? `更新千星沙箱 (${state.latestVersion})`
-        : `Update Sandbox (${state.latestVersion})`
-      : zh
-      ? "更新千星沙箱"
-      : "Update Sandbox";
-  }
-  if (state.latestVersion) {
-    return zh ? "千星沙箱已是最新" : "Sandbox Up to Date";
-  }
-  return zh ? "检查/更新千星沙箱" : "Check / Update Sandbox";
-}
