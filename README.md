@@ -24,6 +24,21 @@
 
 OS and CN denote the Global and China clients. PP is included in standalone and multi-game packages. For package availability, game-version compatibility, and macOS requirements, see the [latest release notes](https://github.com/MXJinjing/yet-another-anime-game-launcher/releases/latest).
 
+## Packages
+
+| Channel | Package | Included clients |
+| --- | --- | --- |
+| `mhycn` | CN multi-game | GI (CN), HSR (CN), ZZZ (CN), PP (CN, alpha) |
+| `mhyos` | Global multi-game | GI (OS), HSR (OS), ZZZ (OS), BH3 (OS), PP (OS, alpha) |
+| `all` | All-in-one | GI, HSR, and ZZZ in both CN and OS editions, plus BH3 (OS); PP is not included |
+| `hk4eos` / `hk4ecn` | Single-game | GI OS / GI CN |
+| `hkrpgos` / `hkrpgcn` | Single-game | HSR OS / HSR CN |
+| `napos` / `napcn` | Single-game | ZZZ OS / ZZZ CN |
+| `bh3glb` | Single-game | BH3 OS |
+| `hygos` / `hygcn` | Single-game | PP OS / PP CN (alpha) |
+
+Every channel publishes `arm64`, `x64`, and `universal` builds as both DMG installers and `.app` archives. On Apple Silicon Macs, prefer `arm64`. macOS 26.4 or later is recommended; some runtimes and experimental features (such as CrossArch) require specific macOS versions.
+
 ## Features
 
 ### Launcher features
@@ -31,9 +46,12 @@ OS and CN denote the Global and China clients. PP is included in standalone and 
 - Install, update, repair, pre-download, and check the integrity of supported game files.
 - On supported clients, choose a full or base installation and select optional voice packs.
 - Use Sophon for supported clients and Aria2 for other clients, with download tasks and detailed progress in the launcher.
-- Manage Wine distributions and per-game settings for graphics, controls, and launch behavior.
-- Configure compatible graphics options such as DXMT, D3DMetal, and MetalFX where supported by the selected game and Wine runtime.
-- Use a localized interface, automatic launcher updates, and in-app release notes.
+- Manage Wine distributions and per-game settings for graphics, controls, and launch behavior. Supported runtimes include Wine 11.22 and Wine 12 ARM64 builds.
+- Apply recommended Wine and launch settings matched to your Mac's architecture and macOS version (for example, Wine 12 and `block_net=false` for HSR on newer macOS, while older macOS versions keep compatible defaults).
+- Enable experimental CrossArch per game on Apple Silicon with macOS 26.4+ and a supported ARM64 Wine runtime (first enable requires accepting the Apple license).
+- Configure compatible graphics options such as DXMT (from the official DXMT release source, with a refresh-rate option and proper Wine sync settings), D3DMetal, and MetalFX where supported by the selected game and Wine runtime.
+- Use global control options including mapping Left Command to Control, game controller fixes, and the bundled microphone usage description for games that access the microphone.
+- Use a localized interface, light/dark/system appearance modes, automatic launcher updates, and in-app release notes.
 
 ### Yaaglm additions
 
@@ -41,6 +59,18 @@ OS and CN denote the Global and China clients. PP is included in standalone and 
 - A separate live log window can follow launcher and game logs in tabs, open selected log files, and copy log output.
 - The game library can show per-game artwork and video backgrounds.
 - Hosts Helper can manage the launcher's hosts rules with macOS authorization.
+
+### Analysis and convenience tools
+
+The pull-analysis and character-build buttons currently appear in the CN standalone packages (`hk4ecn`, `hkrpgcn`, `napcn`) and the `mhycn` multi-game package.
+
+- Pull history analysis for `hk4e` and `hkrpg` reads local wish/warp history and shows per-pool summaries and pull records. It handles collaboration warps and expanded off-banner pools correctly, keeps unknown items in history, and confirms before merging imported records.
+- Current banner countdowns refresh automatically; official wiki item icons, portrait mirror fallbacks, and automatic element sync from the refreshed `hk4e` character catalog keep item and character displays up to date. Standalone `hkrpgcn` builds bundle the pull-history reader.
+- Character build analysis for `hk4e`, `hkrpg`, and `nap` supports UID lookup (including 8-digit ZZZ UIDs), build scores, gear icons, and snapshot history/diffs after consenting to third-party data sources. `hk4e` additionally includes a single-skill damage estimator and automatic skill-template detection for newly released characters.
+- Faster downloads and clearer errors: Sophon voice packs are grouped by language with readable error messages; failed mirror downloads automatically retry once via direct GitHub (including launcher self-updates) and failure dialogs show the HTTP status code or error code.
+- Smoother downloads and startup: Aria2 download charts, Sophon pre-download progress, and parallelized startup tasks.
+- Open a game's screenshot folder directly from the launch menu (`hk4e`, `hkrpg`, and `nap`), copy launcher or game logs to the clipboard in one click from settings, and let automatic log rotation prune old game logs.
+- Game install directories are prevented from pointing to the `/Applications` or `~/Applications` root folder.
 
 Features vary by game, region, and Wine runtime. Options that are unavailable or incompatible with a selected client may be hidden or disabled.
 
@@ -60,7 +90,7 @@ Open a [GitHub issue](https://github.com/MXJinjing/yet-another-anime-game-launch
 
 ## Install
 
-1. Download the release for the game channel and Mac architecture you need from [Releases](https://github.com/MXJinjing/yet-another-anime-game-launcher/releases/latest).
+1. Download the release for the package channel (see [Packages](#packages)) and Mac architecture you need from [Releases](https://github.com/MXJinjing/yet-another-anime-game-launcher/releases/latest).
 2. Open the DMG and move the app to <code>/Applications</code>. Launch it from there, not from Downloads.
 3. Keep game files in a writable folder under your home directory, such as <code>~/Games</code>, rather than inside <code>/Applications</code>.
 4. Follow the first-run prompts to install or select a Wine environment and set up the game files.
