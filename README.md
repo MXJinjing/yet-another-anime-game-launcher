@@ -30,7 +30,7 @@ OS and CN denote the Global and China clients. PP is included in standalone and 
 | --- | --- | --- |
 | `mhycn` | CN multi-game | GI (CN), HSR (CN), ZZZ (CN), PP (CN, alpha) |
 | `mhyos` | Global multi-game | GI (OS), HSR (OS), ZZZ (OS), BH3 (OS), PP (OS, alpha) |
-| `all` | All-in-one | GI, HSR, and ZZZ in both CN and OS editions, plus BH3 (OS); PP is not included |
+| `all` | All-in-one | GI, HSR, and ZZZ in both CN and OS editions, plus BH3 (OS) and PP (OS/CN, alpha) |
 | `hk4eos` / `hk4ecn` | Single-game | GI OS / GI CN |
 | `hkrpgos` / `hkrpgcn` | Single-game | HSR OS / HSR CN |
 | `napos` / `napcn` | Single-game | ZZZ OS / ZZZ CN |
