@@ -53,6 +53,14 @@ export async function alert(title: string, message: string) {
   return Neutralino.os.showMessageBox(title, message, "OK");
 }
 
+export function showSystemNotification(
+  title: string,
+  content: string,
+  icon: "INFO" | "WARNING" | "ERROR" = "INFO"
+): Promise<void> {
+  return Neutralino.os.showNotification(title, content, icon);
+}
+
 export async function prompt(title: string, message: string) {
   return (
     (await Neutralino.os.showMessageBox(title, message, "YES_NO")) == "YES"
