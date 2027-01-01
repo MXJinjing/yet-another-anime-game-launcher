@@ -3,7 +3,11 @@ import { join } from "path-browserify";
 import type { TaskProgram } from "@tasks/task-program";
 import { Server } from "../../../constants";
 import { log } from "@logging/logger";
-import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
+import {
+  GAME_LOG_KEEP,
+  pruneGameLogHistory,
+  recordLastGameLog,
+} from "@logging/log-retention";
 import {
   removeFile,
   resolve,
@@ -208,6 +212,7 @@ cd /d "${wine.toWinePath(gameDir)}"
   try {
     await log("启动阶段：准备启动游戏进程");
     const logfile = resolve(`./logs/game_${Date.now()}.log`);
+    await recordLastGameLog(storage, logfile);
 
     if (config.blockNet) {
       await log("启动阶段：应用断网启动 hosts 规则");

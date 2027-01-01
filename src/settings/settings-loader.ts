@@ -80,6 +80,7 @@ export type GameSettingsOptions = {
   configStore?: ConfigStore;
   storage?: Storage;
   sophonPredownloadStorage?: Storage;
+  sandboxLogsSupported?: boolean;
   wineTag?: () => string;
   wineOptions?: { tag: string; displayName: string }[];
   onWineTagChange?: (
@@ -342,6 +343,9 @@ export async function createGameSettings(
     locale: options.locale,
     settings,
     sophonPredownloadStorage: options.sophonPredownloadStorage,
+    gameInstallDir: options.gameInstallDir,
+    storage: options.storage,
+    sandboxLogsSupported: options.sandboxLogsSupported,
     wineTag: options.wineTag,
     get wineOptions() {
       return options.wineOptions;

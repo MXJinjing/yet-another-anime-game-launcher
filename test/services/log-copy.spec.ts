@@ -3,6 +3,7 @@ import {
   copyFilesToClipboard,
   copyLogsToClipboard,
   findLatestGameLogName,
+  SANDBOX_LOG_COPY_MAX_FILES,
 } from "@services/log-copy";
 import { zh_CN } from "../../src/locale/zh_CN";
 import { en } from "../../src/locale/en";
@@ -149,6 +150,128 @@ describe("copyLogsToClipboard", () => {
         run,
       })
     ).rejects.toThrow("osascript failed");
+  });
+  it("copies the recorded last_game_log for that game storage scope", async () => {
+    run.mockClear();
+    const gameLogStorage = {
+      getKey: vi.fn(async () => "/app/logs/game_123.log"),
+    };
+    const fileExists = vi.fn(
+      async (p: string) => p === "/app/logs/game_123.log"
+    );
+    await expect(
+      copyLogsToClipboard("game", {
+        gameLogStorage,
+        fileExists,
+        readDir: async () => [{ entry: "game_999.log", type: "FILE" }],
+        resolvePath,
+        run,
+      })
+    ).resolves.toEqual({ status: "copied", fileNames: ["game_123.log"] });
+    expect(run.mock.calls[0][0].slice(5)).toEqual(["/app/logs/game_123.log"]);
+  });
+
+  it("rejects out-of-directory pointers and falls back to latest log", async () => {
+    run.mockClear();
+    const gameLogStorage = {
+      getKey: vi.fn(async () => "/etc/game_1.log"),
+    };
+    await expect(
+      copyLogsToClipboard("game", {
+        gameLogStorage,
+        fileExists: async () => true,
+        readDir: async () => [{ entry: "game_50.log", type: "FILE" }],
+        resolvePath,
+        run,
+      })
+    ).resolves.toEqual({ status: "copied", fileNames: ["game_50.log"] });
+    expect(run.mock.calls[0][0].slice(5)).toEqual(["/app/logs/game_50.log"]);
+  });
+
+  it("falls back to latest log when recorded file no longer exists", async () => {
+    run.mockClear();
+    const gameLogStorage = {
+      getKey: vi.fn(async () => "/app/logs/game_1.log"),
+    };
+    await expect(
+      copyLogsToClipboard("game", {
+        gameLogStorage,
+        fileExists: async () => false,
+        readDir: async () => [{ entry: "game_88.log", type: "FILE" }],
+        resolvePath,
+        run,
+      })
+    ).resolves.toEqual({ status: "copied", fileNames: ["game_88.log"] });
+  });
+
+  it("copies sandbox Log files with relative display names and priority order", async () => {
+    run.mockClear();
+    const logDir = "/games/hk4e/BeyondAssets/BeyondAssistEditor/Log";
+    await expect(
+      copyLogsToClipboard("sandbox", {
+        sandboxGameDir: "/games/hk4e",
+        fileExists: async (p: string) => p === logDir,
+        readDir: async (dir: string) => {
+          if (dir === logDir) {
+            return [
+              { entry: "Apm", type: "DIRECTORY" },
+              { entry: "logPre.txt", type: "FILE" },
+              { entry: "log.txt", type: "FILE" },
+              { entry: "._log.txt", type: "FILE" },
+              { entry: ".DS_Store", type: "FILE" },
+              { entry: "zip.zip", type: "FILE" },
+            ];
+          }
+          if (dir === `${logDir}/Apm`) {
+            return [{ entry: "apm.json", type: "FILE" }];
+          }
+          throw new Error("ENOENT");
+        },
+        resolvePath,
+        run,
+      })
+    ).resolves.toEqual({
+      status: "copied",
+      fileNames: ["log.txt", "logPre.txt", "Apm/apm.json"],
+    });
+    expect(run.mock.calls[0][0].slice(5)).toEqual([
+      `${logDir}/log.txt`,
+      `${logDir}/logPre.txt`,
+      `${logDir}/Apm/apm.json`,
+    ]);
+  });
+
+  it("returns empty for sandbox without Log directory or gameDir", async () => {
+    run.mockClear();
+    await expect(
+      copyLogsToClipboard("sandbox", { sandboxGameDir: "", run })
+    ).resolves.toEqual({ status: "empty", fileNames: [] });
+    await expect(
+      copyLogsToClipboard("sandbox", {
+        sandboxGameDir: "/games/hk4e",
+        fileExists: async () => false,
+        run,
+      })
+    ).resolves.toEqual({ status: "empty", fileNames: [] });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("caps sandbox log files at SANDBOX_LOG_COPY_MAX_FILES", async () => {
+    run.mockClear();
+    const entries = Array.from({ length: 30 }, (_, i) => ({
+      entry: `extra_${i}.log`,
+      type: "FILE",
+    }));
+    await copyLogsToClipboard("sandbox", {
+      sandboxGameDir: "/games/hk4e",
+      fileExists: async () => true,
+      readDir: async () => entries,
+      resolvePath,
+      run,
+    });
+    expect(run.mock.calls[0][0].slice(5)).toHaveLength(
+      SANDBOX_LOG_COPY_MAX_FILES
+    );
   });
 });
 

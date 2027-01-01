@@ -3,7 +3,11 @@ import { join } from "path-browserify";
 import type { TaskProgram } from "@tasks/task-program";
 import { Server } from "../server";
 import { log } from "@logging/logger";
-import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
+import {
+  GAME_LOG_KEEP,
+  pruneGameLogHistory,
+  recordLastGameLog,
+} from "@logging/log-retention";
 import { removeFile, resolve, writeFile } from "@platform/neutralino";
 import { mkdirp } from "@runtime/macos-filesystem";
 import { globalStorage, type Storage } from "@runtime/storage";
@@ -55,6 +59,7 @@ cd /d "${wine.toWinePath(gameDir)}"
   try {
     yield ["setStateText", "GAME_STARTING"];
     const logfile = resolve(`./logs/game_${Date.now()}.log`);
+    await recordLastGameLog(storage, logfile);
     const yaaglDir = resolve("./");
     let launchError: unknown;
     void wine

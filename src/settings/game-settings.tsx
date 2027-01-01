@@ -14,6 +14,9 @@ export type GameSettingsOptions = {
   locale: Locale;
   settings: GameLoadedSettings;
   sophonPredownloadStorage?: Storage;
+  gameInstallDir?: () => string;
+  storage?: Storage;
+  sandboxLogsSupported?: boolean;
   wineTag?: () => string;
   wineOptions?: { tag: string; displayName: string }[];
   onWineTagChange?: (
@@ -119,6 +122,9 @@ export class GameSettings extends SettingsController<GameLoadedSettings> {
           MetalHUDConfig={settings.metalHUD}
           ExitOnWindowCloseConfig={settings.exitOnWindowClose}
           sophonPredownloadStorage={this.options.sophonPredownloadStorage}
+          gameInstallDir={this.options.gameInstallDir}
+          gameLogStorage={this.options.storage}
+          sandboxLogsSupported={this.options.sandboxLogsSupported}
         />
         <VideoTab
           locale={this.locale}

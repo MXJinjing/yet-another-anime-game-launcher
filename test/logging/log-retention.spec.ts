@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
+import {
+  GAME_LOG_KEEP,
+  pruneGameLogHistory,
+  recordLastGameLog,
+} from "@logging/log-retention";
 
 type DirectoryEntry = { entry: string; type: "FILE" | "DIRECTORY" };
 
@@ -93,5 +97,41 @@ describe("game log retention", () => {
     });
 
     await expect(pruneGameLogHistory("/app/logs")).resolves.toBe(0);
+  });
+});
+
+describe("recordLastGameLog", () => {
+  it("stores logfile path under last_game_log in the given storage", async () => {
+    const setKey = vi.fn(async () => undefined);
+    await recordLastGameLog({ setKey }, "/app/logs/game_42.log");
+    expect(setKey).toHaveBeenCalledWith(
+      "last_game_log",
+      "/app/logs/game_42.log"
+    );
+  });
+
+  it("no-ops when storage has no setKey method and swallows sync throws", async () => {
+    const broken = {
+      setKey: () => {
+        throw new Error("sync");
+      },
+    } as unknown as {
+      setKey: (k: string, v: string) => Promise<void>;
+    };
+    await expect(
+      recordLastGameLog(broken, "/app/logs/game_42.log")
+    ).resolves.toBeUndefined();
+    await expect(
+      recordLastGameLog(undefined, "/app/logs/game_42.log")
+    ).resolves.toBeUndefined();
+  });
+
+  it("swallows storage write errors", async () => {
+    const setKey = vi.fn(async () => {
+      throw new Error("disk full");
+    });
+    await expect(
+      recordLastGameLog({ setKey }, "/app/logs/game_42.log")
+    ).resolves.toBeUndefined();
   });
 });

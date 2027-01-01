@@ -6,7 +6,11 @@ import type { Server } from "@constants";
 import type { Locale } from "@locale";
 import { createLogFileTail } from "@logging/game-log-tail";
 import { log } from "@logging/logger";
-import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
+import {
+  GAME_LOG_KEEP,
+  pruneGameLogHistory,
+  recordLastGameLog,
+} from "@logging/log-retention";
 import {
   readBinary,
   removeFileIfExists,
@@ -168,6 +172,7 @@ export async function* launchHygProgram({
   const unityLog = join(diagnosticsDir, "Player.log");
   const launchScript = join(logDir, `${runId}.bat`);
   const logfile = join(logDir, `game_${runId}.log`);
+  await recordLastGameLog(storage, logfile);
   const controller = new AbortController();
   let stopLogTail: (() => void) | undefined;
   let preparedDxmt = false;

@@ -11,6 +11,7 @@ import { SINGLE_GAME_CHANNEL_META } from "../data/single-game-specs";
 import { reportBootProgress } from "../../boot-progress";
 import type { BootPerformance } from "../../boot-performance";
 import { createStorage, globalStorage } from "@runtime/storage";
+import { sandboxRegionForClientId } from "../../clients/mhy/sandbox/sandbox-package";
 
 export async function createLauncher({
   wine,
@@ -68,6 +69,7 @@ export async function createLauncher({
       createGameSettings({
         locale,
         storage,
+        sandboxLogsSupported: Boolean(sandboxRegionForClientId(channel)),
         sophonPredownloadStorage: channelClient.installOptions
           ? storage
           : undefined,
@@ -89,6 +91,7 @@ export async function createLauncher({
     createGameSettings({
       locale,
       storage,
+      sandboxLogsSupported: Boolean(sandboxRegionForClientId(channel)),
       sophonPredownloadStorage: channelClient.installOptions
         ? storage
         : undefined,

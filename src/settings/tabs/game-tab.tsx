@@ -2,6 +2,7 @@ import { Divider, VStack } from "@hope-ui/solid";
 import { JSXElement, Show } from "solid-js";
 import { Locale } from "../../locale";
 import type { Storage } from "@runtime/storage";
+import { CopyLogsControl } from "../controls/general/copy-logs";
 import { SophonPredownloadDirectory } from "../controls/game/sophon-predownload-directory";
 import { SettingsTabPanel } from "./settings-tab-panel";
 
@@ -10,6 +11,9 @@ export function GameTab(props: {
   gameProxyEnabled: () => boolean;
   GameInstallDirConfig: () => JSXElement;
   sophonPredownloadStorage?: Storage;
+  gameInstallDir?: () => string;
+  gameLogStorage?: Storage;
+  sandboxLogsSupported?: boolean;
   ProxyEnabledConfig: () => JSXElement;
   ProxyHostConfig: () => JSXElement;
   MetalHUDConfig: () => JSXElement;
@@ -41,6 +45,14 @@ export function GameTab(props: {
         <props.MetalHUDConfig />
         <Divider />
         <props.ExitOnWindowCloseConfig />
+        <Divider />
+        <CopyLogsControl
+          locale={props.locale}
+          scope="game"
+          gameDir={props.gameInstallDir}
+          gameLogStorage={props.gameLogStorage}
+          sandboxLogsSupported={props.sandboxLogsSupported}
+        />
       </>
     </SettingsTabPanel>
   );

@@ -1,10 +1,19 @@
 import { Button, FormControl, FormLabel, HStack, Text } from "@hope-ui/solid";
 import { createSignal, Show } from "solid-js";
 import type { Locale } from "@locale";
+import type { Storage } from "@runtime/storage";
 import { copyLogsToClipboard, type LogCopyKind } from "@services/log-copy";
 
-export function CopyLogsControl(props: { locale: Locale }) {
+export function CopyLogsControl(props: {
+  locale: Locale;
+  /** Global settings keep only the launcher button; game settings pass "game". */
+  scope?: "launcher" | "game";
+  gameLogStorage?: Pick<Storage, "getKey">;
+  gameDir?: () => string;
+  sandboxLogsSupported?: boolean;
+}) {
   const { locale } = props;
+  const scope = () => props.scope ?? "launcher";
   const [working, setWorking] = createSignal(false);
   const [message, setMessage] = createSignal("");
   const [failed, setFailed] = createSignal(false);
@@ -15,7 +24,10 @@ export function CopyLogsControl(props: { locale: Locale }) {
     setFailed(false);
     setMessage("");
     try {
-      const result = await copyLogsToClipboard(kind);
+      const result = await copyLogsToClipboard(kind, {
+        gameLogStorage: props.gameLogStorage,
+        sandboxGameDir: props.gameDir?.(),
+      });
       if (result.status === "empty") {
         setMessage(locale.get("SETTING_COPY_LOGS_EMPTY"));
       } else {
@@ -41,22 +53,36 @@ export function CopyLogsControl(props: { locale: Locale }) {
     <FormControl w="100%">
       <FormLabel>{locale.get("SETTING_COPY_LOGS")}</FormLabel>
       <HStack mt="$2" spacing="$2" flexWrap="wrap">
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={working()}
-          onClick={() => run("launcher")}
-        >
-          {locale.get("SETTING_COPY_LOGS_LAUNCHER")}
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={working()}
-          onClick={() => run("game")}
-        >
-          {locale.get("SETTING_COPY_LOGS_GAME")}
-        </Button>
+        <Show when={scope() === "launcher"}>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={working()}
+            onClick={() => run("launcher")}
+          >
+            {locale.get("SETTING_COPY_LOGS_LAUNCHER")}
+          </Button>
+        </Show>
+        <Show when={scope() === "game"}>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={working()}
+            onClick={() => run("game")}
+          >
+            {locale.get("SETTING_COPY_LOGS_GAME")}
+          </Button>
+          <Show when={props.sandboxLogsSupported}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={working()}
+              onClick={() => run("sandbox")}
+            >
+              {locale.currentLanguage.startsWith("zh") ? "千星沙箱" : "Sandbox"}
+            </Button>
+          </Show>
+        </Show>
       </HStack>
       <Show when={message()}>
         <Text
