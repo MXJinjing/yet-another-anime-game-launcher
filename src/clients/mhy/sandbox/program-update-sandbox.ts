@@ -142,6 +142,15 @@ export function shouldAutoUpdateSandbox(
   return local.installed && local.version !== pkg.version;
 }
 
+export const SANDBOX_AUTO_UPDATE_STORAGE_KEY = "sandbox_auto_update";
+
+/** Auto-update is opt-out: unset or any value other than "false" enables it. */
+export function parseSandboxAutoUpdateSetting(
+  value: string | undefined | null
+): boolean {
+  return value !== "false";
+}
+
 export type SandboxProgramDeps = {
   fetchPackage: (region: SandboxRegion) => Promise<OfficialSandboxPackage>;
   fs: SandboxFs;
@@ -260,17 +269,40 @@ export type SandboxVerifySummary = {
   badPaths: string[];
 };
 
+export function formatSandboxVerifyResult(
+  summary: SandboxVerifySummary,
+  zh: boolean
+): string {
+  if (summary.ok) {
+    return zh
+      ? `共 ${summary.totalFiles} 个沙箱文件校验通过`
+      : `All ${summary.totalFiles} sandbox files passed verification`;
+  }
+  return zh
+    ? `发现 ${summary.badPaths.length} 个文件缺失或损坏（共 ${summary.totalFiles} 个）`
+    : `${summary.badPaths.length} of ${summary.totalFiles} sandbox files are missing or corrupted`;
+}
+
 /**
  * Verifies installed BeyondAssets files against the `beyond_pkg_version`
  * JSON-Lines manifest using file size first and MD5 for size-matching files.
+ * With `failFast: true` (default) hashing stops after the first broken batch;
+ * pass `failFast: false` for manual checks that report the exact total count.
  */
 export async function* verifySandboxManifest(options: {
   gameDir: string;
   fs?: SandboxFs;
   computeMd5?: (path: string) => Promise<string>;
   zh?: boolean;
+  failFast?: boolean;
 }): TaskProgram<SandboxVerifySummary> {
-  const { gameDir, fs = defaultFs, computeMd5 = md5, zh = true } = options;
+  const {
+    gameDir,
+    fs = defaultFs,
+    computeMd5 = md5,
+    zh = true,
+    failFast = true,
+  } = options;
   yield [
     "setRawStateText",
     zh
@@ -295,8 +327,9 @@ export async function* verifySandboxManifest(options: {
   const concurrency = 8;
 
   for (let i = 0; i < entries.length; i += concurrency) {
-    // Fail fast: once a batch finds broken files, stop hashing more batches.
-    if (badPaths.length === 0) {
+    // In fail-fast mode, stop hashing more batches once broken files are found.
+    // Manual checks (failFast: false) hash every batch to count all bad files.
+    if (!failFast || badPaths.length === 0) {
       const batch = entries.slice(i, i + concurrency);
       await Promise.all(
         batch.map(async entry => {
