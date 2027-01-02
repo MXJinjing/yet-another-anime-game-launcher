@@ -530,6 +530,7 @@ export const de_DE: typeof zh_CN = {
   SETTING_COPY_LOGS: "Logs kopieren",
   SETTING_COPY_LOGS_LAUNCHER: "Launcher",
   SETTING_COPY_LOGS_GAME: "Spiel",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "Protokolle in die Zwischenablage kopiert",
   SETTING_COPY_LOGS_SUCCESS_DESC:
     "{0} kopiert. Mit ⌘V einfügen, um sie zu teilen.",

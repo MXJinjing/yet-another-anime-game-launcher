@@ -3,7 +3,11 @@ import { join } from "path-browserify";
 import type { TaskProgram } from "@tasks/task-program";
 import { Server } from "@constants";
 import { log } from "@logging/logger";
-import { GAME_LOG_KEEP, pruneGameLogHistory } from "@logging/log-retention";
+import {
+  GAME_LOG_KEEP,
+  pruneGameLogHistory,
+  recordLastGameLog,
+} from "@logging/log-retention";
 import {
   readBinary,
   removeFile,
@@ -106,6 +110,7 @@ cd /d "${wine.toWinePath(gameDir)}"
   let startupTimedOut = false;
   try {
     const logfile = resolve(`./logs/game_${Date.now()}.log`);
+    await recordLastGameLog(storage, logfile);
 
     if (config.blockNet) {
       await blockPrivilegedHosts(blockHosts, config.blockNetDuration, () =>

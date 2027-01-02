@@ -1,6 +1,7 @@
 import { join } from "path-browserify";
 import { readDirectory, removeFile } from "@platform/neutralino/filesystem";
 import { resolve } from "../platform/neutralino/path";
+import type { Storage } from "@runtime/storage";
 
 type DirectoryEntry = Awaited<ReturnType<typeof readDirectory>>[number];
 
@@ -39,4 +40,24 @@ export async function pruneGameLogHistory(
     stale.map(name => removeFile(join(logDir, name)).catch(() => undefined))
   );
   return stale.length;
+}
+
+export const LAST_GAME_LOG_STORAGE_KEY = "last_game_log";
+
+/**
+ * Records which game_<...>.log belongs to this launch in the caller's storage
+ * scope. In multi-game launchers each game has its own storage namespace, so
+ * per-game settings can copy that game's own log rather than whichever game
+ * launched last.
+ */
+export async function recordLastGameLog(
+  storage: Pick<Storage, "setKey"> | undefined,
+  logfile: string
+): Promise<void> {
+  if (typeof storage?.setKey !== "function") return;
+  try {
+    await storage.setKey(LAST_GAME_LOG_STORAGE_KEY, logfile);
+  } catch {
+    // Never block game launch on bookkeeping.
+  }
 }

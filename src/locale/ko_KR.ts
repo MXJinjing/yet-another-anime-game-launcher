@@ -518,6 +518,7 @@ export const ko_KR: typeof zh_CN = {
   SETTING_COPY_LOGS: "로그 복사",
   SETTING_COPY_LOGS_LAUNCHER: "런처",
   SETTING_COPY_LOGS_GAME: "게임",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "로그가 클립보드에 복사되었습니다",
   SETTING_COPY_LOGS_SUCCESS_DESC:
     "{0}이(가) 복사되었습니다. ⌘V로 붙여넣어 공유하세요.",

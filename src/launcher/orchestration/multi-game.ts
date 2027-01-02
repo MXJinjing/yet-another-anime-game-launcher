@@ -12,6 +12,7 @@ import {
   HoyoPlayRegion,
 } from "../../clients/mhy/hyp-connect";
 import type { HoyoConnectGameDisplay } from "../../clients/mhy/launcher-info";
+import { sandboxRegionForClientId } from "../../clients/mhy/sandbox/sandbox-package";
 import { log } from "@logging/logger";
 import { formatGameTaskTitle } from "../controller/hyp-controller";
 import { createHypLauncher } from "../controller/hyp-launcher";
@@ -305,6 +306,7 @@ export async function createMultiGameLauncher({
       createGameSettings({
         locale,
         storage,
+        sandboxLogsSupported: Boolean(sandboxRegionForClientId(spec.clientId)),
         sophonPredownloadStorage: client.installOptions ? storage : undefined,
         gameInstallDir: client.installDir,
         gameVersion: client.gameVersion,

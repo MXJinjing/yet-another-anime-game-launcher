@@ -525,6 +525,7 @@ export const ru_RU: typeof zh_CN = {
   SETTING_COPY_LOGS: "Копировать логи",
   SETTING_COPY_LOGS_LAUNCHER: "Лаунчер",
   SETTING_COPY_LOGS_GAME: "Игра",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "Логи скопированы в буфер обмена",
   SETTING_COPY_LOGS_SUCCESS_DESC:
     "Скопировано: {0}. Нажмите ⌘V, чтобы вставить.",

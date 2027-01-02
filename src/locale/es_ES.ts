@@ -530,6 +530,7 @@ export const es_ES: typeof zh_CN = {
   SETTING_COPY_LOGS: "Copiar registros",
   SETTING_COPY_LOGS_LAUNCHER: "Lanzador",
   SETTING_COPY_LOGS_GAME: "Juego",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "Registros copiados al portapapeles",
   SETTING_COPY_LOGS_SUCCESS_DESC: "Se copió {0}. Pega con ⌘V para compartir.",
   SETTING_COPY_LOGS_EMPTY: "No se encontraron archivos de registro.",

@@ -531,6 +531,7 @@ export const en: typeof zh_CN = {
   SETTING_COPY_LOGS: "Copy Logs",
   SETTING_COPY_LOGS_LAUNCHER: "Launcher",
   SETTING_COPY_LOGS_GAME: "Game",
+  SETTING_COPY_LOGS_SANDBOX: "Miliastra Sandbox",
   SETTING_COPY_LOGS_SUCCESS: "Logs copied to clipboard",
   SETTING_COPY_LOGS_SUCCESS_DESC: "Copied {0}. Paste with ⌘V to share.",
   SETTING_COPY_LOGS_EMPTY: "No log files found.",
