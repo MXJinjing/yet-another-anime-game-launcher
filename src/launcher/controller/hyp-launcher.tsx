@@ -18,9 +18,13 @@ import {
 import {
   detectLocalSandbox,
   fetchOfficialSandboxPackage,
+  formatSandboxVerifyResult,
   isSandboxEditorRunning,
+  parseSandboxAutoUpdateSetting,
   programUpdateSandbox,
+  SANDBOX_AUTO_UPDATE_STORAGE_KEY,
   shouldAutoUpdateSandbox,
+  verifySandboxManifest,
 } from "../../clients/mhy/sandbox/program-update-sandbox";
 import {
   createGlobalSettings,
@@ -52,6 +56,7 @@ import { log } from "@logging/logger";
 import {
   fileOrDirExists,
   openDir,
+  prompt,
   readDirectory,
   removeDirectory,
   removeFile,
@@ -100,7 +105,8 @@ import { GameLibraryView, GameLibraryItem } from "../views/game-library";
 import { MhyClientView } from "../views/clients/mhy";
 import settingsIcon from "../../assets/icons/settings.svg";
 import userIcon from "../../assets/icons/user.svg";
-import { AppModal } from "../../components/app-modal";
+import { AppModal, AppModalButton } from "../../components/app-modal";
+import { SettingSwitch } from "../../components/setting-switch";
 import { GlobalModals } from "../../modals/global-modal-host";
 import type { GlobalModalRoute } from "../../modals/global-modal-host";
 import { getThemeColorHex, getContrastText } from "@settings/theme/color";
@@ -1603,7 +1609,11 @@ export async function createHypLauncher({
       return Boolean(game.client.installDir());
     }
 
-    function enqueueSandboxUpdateTask(game: HypGame, auto: boolean) {
+    function enqueueSandboxUpdateTask(
+      game: HypGame,
+      auto: boolean,
+      force = false
+    ) {
       const region = sandboxRegionForClientId(game.clientId);
       const gameDir = game.client.installDir();
       if (!region || !gameDir) return;
@@ -1624,11 +1634,12 @@ export async function createHypLauncher({
             zh,
             gameExecutable: game.client.gameExecutable?.(),
             downloadKey: game.namespace,
+            force,
           });
           if (result.updated || !auto) {
             notificationService.show({
               status: "success",
-              title: "千星沙箱",
+              title: zh ? "千星沙箱" : "Miliastra Sandbox",
               description: result.updated
                 ? auto
                   ? zh
@@ -1652,6 +1663,122 @@ export async function createHypLauncher({
       enqueueSandboxUpdateTask(game, false);
     }
 
+    const [sandboxModalOpen, setSandboxModalOpen] = createSignal(false);
+    const [sandboxModalGame, setSandboxModalGame] =
+      createSignal<HypGame | null>(null);
+    const [sandboxAutoUpdateEnabled, setSandboxAutoUpdateEnabled] =
+      createSignal(true);
+
+    function openSandboxModal(game: HypGame) {
+      if (!sandboxMenuSupported(game)) return;
+      setSandboxModalGame(game);
+      setSandboxAutoUpdateEnabled(true);
+      setSandboxModalOpen(true);
+      void (async () => {
+        try {
+          const raw = await (game.storage?.getKeyOrDefault(
+            SANDBOX_AUTO_UPDATE_STORAGE_KEY,
+            "true"
+          ) ?? getKeyOrDefault(SANDBOX_AUTO_UPDATE_STORAGE_KEY, "true"));
+          if (sandboxModalGame()?.id === game.id) {
+            setSandboxAutoUpdateEnabled(parseSandboxAutoUpdateSetting(raw));
+          }
+        } catch {
+          // Keep default enabled state if storage read fails.
+        }
+      })();
+    }
+
+    function updateSandboxAutoUpdate(game: HypGame, enabled: boolean) {
+      setSandboxAutoUpdateEnabled(enabled);
+      void (async () => {
+        try {
+          const value = enabled ? "true" : "false";
+          if (game.storage) {
+            await game.storage.setKey(SANDBOX_AUTO_UPDATE_STORAGE_KEY, value);
+          } else {
+            await setKey(SANDBOX_AUTO_UPDATE_STORAGE_KEY, value);
+          }
+        } catch (error) {
+          setSandboxAutoUpdateEnabled(!enabled);
+          await log(
+            `Failed to save sandbox auto-update setting: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      })();
+    }
+
+    function sandboxModalActionsDisabled(): boolean {
+      const game = sandboxModalGame();
+      if (!game) return true;
+      return Boolean(
+        actionDisabled() ||
+          taskQueue.getState(game.id).busy() ||
+          gameRunningByKey()[game.id]
+      );
+    }
+
+    function startCheckSandboxResources(game: HypGame) {
+      if (!sandboxMenuSupported(game)) return;
+      if (actionDisabled() || taskQueue.getState(game.id).busy()) return;
+      if (gameRunningByKey()[game.id]) return;
+      const gameDir = game.client.installDir();
+      if (!gameDir) return;
+      const zh = locale.currentLanguage.startsWith("zh");
+
+      taskQueue.enqueue({
+        key: game.id,
+        name: "SETTING_CHECK_INTEGRITY",
+        suppressCompletionNotification: true,
+        downloadTask: {
+          title: zh ? "千星沙箱" : "Miliastra Sandbox",
+          key: game.namespace,
+        },
+        fn: async function* () {
+          const summary = yield* verifySandboxManifest({
+            gameDir,
+            zh,
+            // Full scan so the reported missing/corrupted count is exact.
+            failFast: false,
+          });
+          notificationService.show({
+            status: summary.ok ? "success" : "warning",
+            title: zh ? "千星沙箱" : "Miliastra Sandbox",
+            description: formatSandboxVerifyResult(summary, zh),
+          });
+          if (summary.ok) return;
+
+          // Prompt after the verify task releases the queue lock, so a confirmed
+          // repair task can be enqueued cleanly on the same game key.
+          setTimeout(() => {
+            void (async () => {
+              await taskQueue.waitForIdle(game.id);
+              if (
+                actionDisabled() ||
+                taskQueue.getState(game.id).busy() ||
+                gameRunningByKey()[game.id] ||
+                (await isSandboxEditorRunning())
+              ) {
+                return;
+              }
+              const examples = summary.badPaths.slice(0, 3).join("\n");
+              const confirmed = await prompt(
+                zh ? "千星沙箱修复" : "Repair Sandbox",
+                zh
+                  ? `发现 ${summary.badPaths.length} 个文件缺失或损坏，例如：\n${examples}\n\n是否立即下载官方包修复？修复会先备份现有文件，替换后重新核验，失败自动回滚。`
+                  : `Found ${summary.badPaths.length} missing or corrupted files, for example:\n${examples}\n\nDownload the official package to repair now? Existing files are backed up first, re-verified after replacement, and rolled back automatically on failure.`
+              );
+              if (confirmed && !gameRunningByKey()[game.id]) {
+                enqueueSandboxUpdateTask(game, false, true);
+              }
+            })();
+          }, 0);
+        },
+      });
+    }
+
     // Check sandbox updates once per launcher startup for already-installed
     // sandboxes. Version checks run outside the task queue and stay silent when
     // up to date or unreachable; only an actual update runs as a task.
@@ -1671,6 +1798,12 @@ export async function createHypLauncher({
 
         void (async () => {
           try {
+            const autoSetting = await (game.storage?.getKeyOrDefault(
+              SANDBOX_AUTO_UPDATE_STORAGE_KEY,
+              "true"
+            ) ?? getKeyOrDefault(SANDBOX_AUTO_UPDATE_STORAGE_KEY, "true"));
+            if (!parseSandboxAutoUpdateSetting(autoSetting)) return;
+
             const local = await detectLocalSandbox(gameDir);
             if (!local.installed) return;
             const pkg = await fetchOfficialSandboxPackage(region);
@@ -2641,6 +2774,77 @@ export async function createHypLauncher({
         </main>
 
         <AppModal
+          opened={sandboxModalOpen()}
+          onClose={() => setSandboxModalOpen(false)}
+          title={
+            locale.currentLanguage.startsWith("zh")
+              ? "千星沙箱"
+              : "Miliastra Sandbox"
+          }
+          maxWidth={480}
+        >
+          <div
+            style={{
+              display: "flex",
+              "flex-direction": "column",
+              gap: "20px",
+            }}
+          >
+            <SettingSwitch
+              label={
+                locale.currentLanguage.startsWith("zh")
+                  ? "自动更新"
+                  : "Auto-update"
+              }
+              description={
+                locale.currentLanguage.startsWith("zh")
+                  ? "启动器启动时自动检查并更新千星沙箱"
+                  : "Check and update Miliastra Sandbox automatically on launcher startup"
+              }
+              checked={sandboxAutoUpdateEnabled()}
+              onChange={checked => {
+                const game = sandboxModalGame();
+                if (game) updateSandboxAutoUpdate(game, checked);
+              }}
+            />
+            <div
+              style={{
+                display: "flex",
+                gap: "12px",
+                "justify-content": "center",
+              }}
+            >
+              <AppModalButton
+                variant="primary"
+                disabled={sandboxModalActionsDisabled()}
+                onClick={() => {
+                  const game = sandboxModalGame();
+                  setSandboxModalOpen(false);
+                  if (game) startUpdateSandbox(game);
+                }}
+              >
+                {locale.currentLanguage.startsWith("zh")
+                  ? "检查版本"
+                  : "Check Version"}
+              </AppModalButton>
+              <AppModalButton
+                variant="secondary"
+                disabled={sandboxModalActionsDisabled()}
+                onClick={() => {
+                  const game = sandboxModalGame();
+                  setSandboxModalOpen(false);
+                  if (game) startCheckSandboxResources(game);
+                }}
+              >
+                {locale.currentLanguage.startsWith("zh")
+                  ? "检查资源完整性"
+                  : "Check File Integrity"}
+              </AppModalButton>
+            </div>
+          </div>
+        </AppModal>
+
+        <AppModal
           opened={downloadManagerOpen()}
           onClose={() => setDownloadManagerOpen(false)}
           closeOnOverlayClick
@@ -2920,19 +3124,15 @@ export async function createHypLauncher({
                           <Show when={sandboxMenuSupported(selectedGame())}>
                             <button
                               class="hyp-menu-item"
-                              disabled={
-                                actionDisabled() ||
-                                taskQueue.getState(selectedGame().id).busy() ||
-                                selectedGameRunning()
-                              }
+                              disabled={actionDisabled()}
                               onClick={() => {
-                                startUpdateSandbox(selectedGame());
+                                openSandboxModal(selectedGame());
                                 onClose();
                               }}
                             >
                               {locale.currentLanguage.startsWith("zh")
-                                ? "检查更新千星沙箱"
-                                : "Check Sandbox Updates"}
+                                ? "千星沙箱"
+                                : "Miliastra Sandbox"}
                             </button>
                           </Show>
                           <button

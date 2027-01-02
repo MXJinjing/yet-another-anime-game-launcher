@@ -13,8 +13,11 @@ import {
   type OfficialSandboxPackage,
 } from "@src/clients/mhy/sandbox/sandbox-package";
 import {
+  formatSandboxVerifyResult,
   installStagedSandbox,
+  parseSandboxAutoUpdateSetting,
   programUpdateSandbox,
+  SANDBOX_AUTO_UPDATE_STORAGE_KEY,
   shouldAutoUpdateSandbox,
   verifySandboxManifest,
   type SandboxFs,
@@ -650,5 +653,111 @@ describe("parseSandboxManifest and verifySandboxManifest", () => {
     expect(next.value.ok).toBe(false);
     expect(next.value.badPaths).toContain("BeyondAssets/a.bin");
     expect(computeMd5).not.toHaveBeenCalled();
+  });
+
+  it("failFast: false scans every file and reports all missing/corrupted files", async () => {
+    const total = 20;
+    const seed: Record<string, string> = {};
+    for (let i = 0; i < total; i++) {
+      const content = `content-${String(i).padStart(3, "0")}`;
+      seed[`${GAME_DIR}/beyond_pkg_version`] =
+        (seed[`${GAME_DIR}/beyond_pkg_version`]
+          ? `${seed[`${GAME_DIR}/beyond_pkg_version`]}\r\n`
+          : "") + manifestLine(`BeyondAssets/f${i}.bin`, content);
+      seed[`${GAME_DIR}/BeyondAssets/f${i}.bin`] = content;
+    }
+    // Corrupt f0 (same size, wrong MD5) and delete f19 from local disk.
+    seed[`${GAME_DIR}/BeyondAssets/f0.bin`] = "corrupted-0";
+    delete seed[`${GAME_DIR}/BeyondAssets/f19.bin`];
+
+    const fullFs = createMemoryFs(seed);
+    const full = await runTask(
+      verifySandboxManifest({
+        gameDir: GAME_DIR,
+        fs: fullFs,
+        computeMd5: path => defaultComputeMd5(fullFs, path),
+        failFast: false,
+      })
+    );
+    expect(full.ok).toBe(false);
+    expect(full.totalFiles).toBe(total);
+    expect(full.checkedFiles).toBe(total);
+    expect(full.badPaths).toHaveLength(2);
+    expect(full.badPaths.sort()).toEqual([
+      "BeyondAssets/f0.bin",
+      "BeyondAssets/f19.bin",
+    ]);
+
+    // Default fail-fast stops after the first broken batch (concurrency < total).
+    const failFastFs = createMemoryFs(seed);
+    const fast = await runTask(
+      verifySandboxManifest({ gameDir: GAME_DIR, fs: failFastFs })
+    );
+    expect(fast.ok).toBe(false);
+    expect(fast.checkedFiles).toBeLessThan(total);
+  });
+});
+
+describe("sandbox manager helpers", () => {
+  it("parses auto-update toggle with opt-out semantics and stable storage key", () => {
+    expect(SANDBOX_AUTO_UPDATE_STORAGE_KEY).toBe("sandbox_auto_update");
+    expect(parseSandboxAutoUpdateSetting(undefined)).toBe(true);
+    expect(parseSandboxAutoUpdateSetting("")).toBe(true);
+    expect(parseSandboxAutoUpdateSetting("true")).toBe(true);
+    expect(parseSandboxAutoUpdateSetting("false")).toBe(false);
+  });
+
+  it("formats verify result summaries in zh and en", () => {
+    const okSummary = {
+      ok: true,
+      totalFiles: 5281,
+      checkedFiles: 5281,
+      badPaths: [],
+    };
+    expect(formatSandboxVerifyResult(okSummary, true)).toContain("5281");
+    expect(formatSandboxVerifyResult(okSummary, false)).toBe(
+      "All 5281 sandbox files passed verification"
+    );
+
+    const badSummary = {
+      ok: false,
+      totalFiles: 5281,
+      checkedFiles: 5281,
+      badPaths: [
+        "BeyondAssets/a.dll",
+        "BeyondAssets/b.dll",
+        "BeyondAssets/c.dll",
+      ],
+    };
+    expect(formatSandboxVerifyResult(badSummary, true)).toBe(
+      "发现 3 个文件缺失或损坏（共 5281 个）"
+    );
+    expect(formatSandboxVerifyResult(badSummary, false)).toBe(
+      "3 of 5281 sandbox files are missing or corrupted"
+    );
+  });
+
+  it("force: true repairs same-version installs by re-downloading and replacing files", async () => {
+    const fs = createMemoryFs({
+      [`${GAME_DIR}/${SANDBOX_EXE_RELATIVE_PATH}`]: "corrupted-editor",
+      [`${GAME_DIR}/beyond_pkg_version`]: "manifest",
+      [`${GAME_DIR}/config.ini`]: `wpf_version=${PKG.version}\n`,
+    });
+    const { fakeAria2, deps } = createBaseDeps(fs);
+    const result = await runTask(
+      programUpdateSandbox({
+        aria2: fakeAria2.aria2 as never,
+        gameDir: GAME_DIR,
+        region: "CN",
+        force: true,
+        deps,
+      })
+    );
+    expect(result).toEqual({ updated: true, version: PKG.version });
+    expect(fakeAria2.calls).toHaveLength(1);
+    expect(fs.files.get(`${GAME_DIR}/${SANDBOX_EXE_RELATIVE_PATH}`)).toBe(
+      "new-editor"
+    );
+    expect(await fs.exists(STAGE_DIR)).toBe(false);
   });
 });
