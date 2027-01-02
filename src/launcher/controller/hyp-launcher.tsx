@@ -1639,7 +1639,7 @@ export async function createHypLauncher({
           if (result.updated || !auto) {
             notificationService.show({
               status: "success",
-              title: "千星沙箱",
+              title: zh ? "千星沙箱" : "Miliastra Sandbox",
               description: result.updated
                 ? auto
                   ? zh
