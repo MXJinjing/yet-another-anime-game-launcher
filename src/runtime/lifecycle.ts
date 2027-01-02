@@ -6,10 +6,11 @@ const hooks: Array<(forced: boolean) => Promise<boolean>> = [];
 
 export function addTerminationHook(fn: (forced: boolean) => Promise<boolean>) {
   hooks.push(fn);
-  const len = hooks.length;
   return () => {
-    if (hooks.length !== len) throw new Error("Unexpected behavior!");
-    hooks.pop();
+    const index = hooks.indexOf(fn);
+    if (index !== -1) {
+      hooks.splice(index, 1);
+    }
   };
 }
 
